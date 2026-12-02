@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Builds and caches
+.next/
+out/
+build/
+dist/
+.turbo/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+coverage/
+htmlcov/
+.coverage
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Local data
+*.db
+*.sqlite3
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Deployment
+.vercel
