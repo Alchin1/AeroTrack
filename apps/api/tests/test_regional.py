@@ -82,7 +82,9 @@ def regional(settings: Settings) -> RegionalTrafficService:
 
 @pytest.fixture
 def regional_settings() -> Settings:
-    return Settings(environment="test", adsblol_daily_budget=2, _env_file=None)
+    return Settings(
+        environment="test", adsblol_daily_budget=2, adsblol_burst_limit=50, _env_file=None
+    )
 
 
 @respx.mock
@@ -299,3 +301,20 @@ def test_airport_traffic_reports_coverage_for_sparse_regions(client: TestClient,
     assert body["coverage"]["regional_aircraft"] == 1
     wider = client.get("/api/v1/airports/GYD/traffic", params={"radius_km": 150}).json()
     assert wider["count"] == 1
+
+
+@respx.mock
+async def test_burst_gate_serves_cached_data_without_spending_quota() -> None:
+    settings = Settings(
+        environment="test", adsblol_daily_budget=100, adsblol_burst_limit=2, _env_file=None
+    )
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE))
+    )
+    service = regional(settings)
+    await service.area(10, 10, 250)
+    await service.area(30, 30, 250)
+    blocked = await service.area(50, 50, 250)
+    assert route.call_count == 2
+    assert blocked["status"]["state"] == "unavailable"
+    assert "busy" in blocked["status"]["last_error"]

@@ -74,6 +74,15 @@ class RegionalTrafficService:
                 cached, "Regional data quota reached; retrying later."
             )
 
+        window = int(now // 20)
+        if (
+            await self._cache.incr(f"adsblol:burst:{window}", 25)
+            > self._settings.adsblol_burst_limit
+        ):
+            return self._stale_or_unavailable(
+                cached, "Regional data is busy right now; this area will load shortly."
+            )
+
         used = await self._cache.incr(self._budget_key(), 86_400 + 3_600)
         if used > self._settings.adsblol_daily_budget:
             return self._stale_or_unavailable(cached, "Daily regional data budget reached.")

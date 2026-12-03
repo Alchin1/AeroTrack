@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     adsblol_api_key: SecretStr | None = None
     adsblol_daily_budget: int = Field(default=450, ge=0)
     adsblol_cache_seconds: int = Field(default=60, ge=5)
+    # Upstream requests allowed per 20-second window across all instances; the
+    # provider also enforces short burst windows besides its daily quota.
+    adsblol_burst_limit: int = Field(default=10, ge=1)
     # Minutes between hub traffic samples (8 regional requests each).
     hub_sample_minutes: int = Field(default=90, ge=15)
     http_timeout_seconds: float = 20.0

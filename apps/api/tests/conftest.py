@@ -100,6 +100,7 @@ def settings(tmp_path: Path) -> Settings:
         refresh_interval_seconds=60,
         rate_limit_per_minute=1000,
         ingest_token="test-token",
+        adsblol_burst_limit=100,
         _env_file=None,
     )
 
