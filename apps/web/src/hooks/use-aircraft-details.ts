@@ -16,7 +16,11 @@ export interface AircraftDetailsState {
  * Loads details and the recorded track for one aircraft. Re-fetches whenever the
  * underlying snapshot changes (`snapshotTime`) so values stay in sync with the map.
  */
-export function useAircraftDetails(icao24: string | null, snapshotTime: number | null): AircraftDetailsState {
+export function useAircraftDetails(
+  icao24: string | null,
+  snapshotTime: number | null,
+  callsign: string | null = null,
+): AircraftDetailsState {
   const [state, setState] = useState<AircraftDetailsState & { icao24: string | null }>({
     icao24: null,
     details: null,
@@ -31,7 +35,7 @@ export function useAircraftDetails(icao24: string | null, snapshotTime: number |
     const controller = new AbortController();
     const { signal } = controller;
     Promise.allSettled([
-      apiGet<AircraftDetails>(`/api/v1/aircraft/${icao24}`, undefined, { signal }),
+      apiGet<AircraftDetails>(`/api/v1/aircraft/${icao24}`, { callsign: callsign ?? undefined }, { signal }),
       apiGet<{ points: TrackPoint[] }>(`/api/v1/aircraft/${icao24}/track`, undefined, { signal }),
     ]).then(([detailsResult, trackResult]) => {
       if (signal.aborted) return;
@@ -52,7 +56,7 @@ export function useAircraftDetails(icao24: string | null, snapshotTime: number |
       });
     });
     return () => controller.abort();
-  }, [icao24, snapshotTime]);
+  }, [icao24, snapshotTime, callsign]);
 
   // State left over from a previous selection is never shown for a new one.
   if (state.icao24 !== icao24) return { ...EMPTY, loading: Boolean(icao24) };

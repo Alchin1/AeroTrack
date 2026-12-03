@@ -7,11 +7,13 @@ import {
   DEFAULT_FILTERS,
   destinationPoint,
   extrapolate,
+  flightPhase,
   greatCircle,
   haversineKm,
   matchesFilters,
   MAX_EXTRAPOLATION_SECONDS,
 } from "./aircraft";
+import { regionalCell } from "@/hooks/use-regional-traffic";
 import type { Aircraft, AircraftFeed } from "./types";
 
 const FIELDS = [
@@ -193,5 +195,23 @@ describe("altitudeColor", () => {
   it("uses grey for unknown altitude and steps up through the bands", () => {
     expect(altitudeColor(null)).toBe("#8a97ad");
     expect(altitudeColor(0)).not.toBe(altitudeColor(38_000));
+  });
+});
+
+describe("flightPhase", () => {
+  it("classifies by vertical rate with the API's threshold", () => {
+    expect(flightPhase(aircraft({ on_ground: true }))).toBe("ground");
+    expect(flightPhase(aircraft({ vertical_rate: 3 }))).toBe("climbing");
+    expect(flightPhase(aircraft({ vertical_rate: -3 }))).toBe("descending");
+    expect(flightPhase(aircraft({ vertical_rate: 0.5 }))).toBe("level");
+    expect(flightPhase(aircraft({ vertical_rate: null }))).toBe("unknown");
+  });
+});
+
+describe("regionalCell", () => {
+  it("snaps nearby positions to the same 2-degree cell as the server", () => {
+    expect(regionalCell(51.2, -0.3)).toBe(regionalCell(51.9, -0.9));
+    expect(regionalCell(51.2, -0.3)).toBe("51.0,-1.0");
+    expect(regionalCell(-89.9, 179.9)).toBe("-89.0,179.0");
   });
 });

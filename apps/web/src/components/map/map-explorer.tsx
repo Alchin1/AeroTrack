@@ -6,11 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Badge, buttonClasses } from "@/components/ui/primitives";
 import { useAircraftDetails } from "@/hooks/use-aircraft-details";
+import { REGIONAL_MIN_ZOOM, useRegionalTraffic } from "@/hooks/use-regional-traffic";
 import { useTrafficFeed } from "@/hooks/use-traffic-feed";
 import {
   activeFilterCount,
   DEFAULT_FILTERS,
   extrapolate,
+  flightPhase,
   greatCircle,
   matchesFilters,
   type AircraftFilters,
@@ -22,7 +24,7 @@ import { recordRecentView } from "@/lib/user-data";
 import { AircraftPanel } from "./aircraft-panel";
 import { AirportMiniPanel } from "./airport-mini-panel";
 import { AltitudeLegend } from "./altitude-legend";
-import { FeedStatusBadge } from "./feed-status";
+import { FeedStatusBadge, RegionalStatusBadge } from "./feed-status";
 import { FilterPanel } from "./filter-panel";
 import { LayersPanel } from "./layers-panel";
 import { LiveMap, type AirportPoint, type LiveMapHandle, type MapView } from "./live-map";
@@ -100,13 +102,55 @@ export default function MapExplorer() {
   const frameLoading = playback && timeline.length > 0 && timeline[frameIndex] !== loadedFrameAt;
 
   const feed = useTrafficFeed(!playback);
-  const sourceAircraft = playback ? frame : feed.aircraft;
+  // When the global feed is unavailable (e.g. the provider blocks this host), fall
+  // back to regional live traffic for the area being viewed.
+  const [view, setView] = useState<MapView>(initial.view ?? DEFAULT_VIEW);
+  const globalDown =
+    !playback &&
+    !feed.loading &&
+    feed.aircraft.length === 0 &&
+    feed.status?.state !== "demo" &&
+    (feed.status?.state === "unavailable" || Boolean(feed.error));
+  const regional = useRegionalTraffic(globalDown, view);
+  const liveAircraft = globalDown ? regional.aircraft : feed.aircraft;
+  const sourceAircraft = playback ? frame : liveAircraft;
   const visibleAircraft = useMemo(
     () => sourceAircraft.filter((a) => matchesFilters(a, filters)),
     [sourceAircraft, filters],
   );
   const filterCount = activeFilterCount(filters);
-  const details = useAircraftDetails(selectedIcao, playback ? null : (feed.status?.data_time ?? null));
+  const selectedRegional = globalDown ? regional.aircraft.find((a) => a.icao24 === selectedIcao) : undefined;
+  const rawDetails = useAircraftDetails(
+    selectedIcao,
+    playback ? null : (feed.status?.data_time ?? null),
+    selectedRegional?.callsign ?? null,
+  );
+  // Aircraft known only from regional data get their live state from that feed.
+  const details = useMemo(() => {
+    if (!rawDetails.details || rawDetails.details.state || !selectedRegional) return rawDetails;
+    const hint = regional.hints[selectedRegional.icao24];
+    return {
+      ...rawDetails,
+      details: {
+        ...rawDetails.details,
+        tracked: true,
+        state: { ...selectedRegional, phase: flightPhase(selectedRegional) },
+        registry:
+          rawDetails.details.registry ??
+          (hint?.registration || hint?.type
+            ? {
+                registration: hint.registration,
+                type: hint.type,
+                icao_type: hint.type,
+                manufacturer: null,
+                owner: null,
+                owner_country: null,
+                operator_code: null,
+              }
+            : null),
+      },
+    };
+  }, [rawDetails, selectedRegional, regional.hints]);
 
   // Airports for map markers (one cached request).
   useEffect(() => {
@@ -133,6 +177,7 @@ export default function MapExplorer() {
   const onViewChange = useCallback(
     (view: MapView) => {
       viewRef.current = view;
+      setView(view);
       syncUrl();
     },
     [syncUrl],
@@ -142,12 +187,12 @@ export default function MapExplorer() {
   const flewToInitial = useRef(false);
   useEffect(() => {
     if (flewToInitial.current || !mapReady || !initial.icao || initial.view) return;
-    const target = feed.aircraft.find((a) => a.icao24 === initial.icao);
+    const target = liveAircraft.find((a) => a.icao24 === initial.icao);
     if (target) {
       flewToInitial.current = true;
       mapRef.current?.flyTo(target.longitude, target.latitude, 7);
     }
-  }, [feed.aircraft, initial.icao, initial.view, mapReady]);
+  }, [liveAircraft, initial.icao, initial.view, mapReady]);
 
   // Record recently viewed aircraft.
   const detailsLabel = details.details?.state?.callsign ?? details.details?.registry?.registration ?? null;
@@ -174,7 +219,7 @@ export default function MapExplorer() {
   useEffect(() => {
     if (!following || !selectedIcao) return;
     const center = () => {
-      const target = feed.aircraft.find((a) => a.icao24 === selectedIcao);
+      const target = liveAircraft.find((a) => a.icao24 === selectedIcao);
       if (!target) return;
       const [lat, lon] = extrapolate(target, Date.now() / 1000);
       mapRef.current?.flyTo(lon, lat);
@@ -182,7 +227,7 @@ export default function MapExplorer() {
     center();
     const id = setInterval(center, 4000);
     return () => clearInterval(id);
-  }, [following, selectedIcao, feed.aircraft]);
+  }, [following, selectedIcao, liveAircraft]);
 
   // Trail and scheduled route for the selected aircraft.
   const trail = useMemo<[number, number][]>(
@@ -365,7 +410,7 @@ export default function MapExplorer() {
           <div className="pointer-events-auto">
             <MapSearch
               ref={searchRef}
-              aircraft={feed.aircraft}
+              aircraft={liveAircraft}
               onSelectAircraft={(a) => {
                 selectAircraft(a.icao24);
                 mapRef.current?.flyTo(a.longitude, a.latitude, 7);
@@ -387,6 +432,13 @@ export default function MapExplorer() {
                 <span className="font-medium text-fg">Playback</span>
                 <span className="text-muted">Live updates paused</span>
               </div>
+            ) : globalDown ? (
+              <RegionalStatusBadge
+                active={regional.active}
+                status={regional.status}
+                error={regional.error}
+                count={regional.aircraft.length}
+              />
             ) : (
               <FeedStatusBadge status={feed.status} error={feed.error} count={feed.aircraft.length} />
             )}
@@ -539,14 +591,36 @@ export default function MapExplorer() {
         </div>
       </div>
 
-      {!feed.loading && feed.status?.state === "unavailable" && feed.aircraft.length === 0 && !playback && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-          <div className="pointer-events-auto max-w-sm rounded-lg border border-border bg-surface/98 p-5 text-center shadow-panel">
-            <p className="text-sm font-medium text-fg">Live aircraft data is currently unavailable</p>
+      {globalDown && !regional.active && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex justify-center p-4">
+          <div className="pointer-events-auto max-w-md rounded-lg border border-border bg-surface/98 p-5 text-center shadow-panel">
+            <p className="text-sm font-medium text-fg">Zoom in to load live traffic</p>
             <p className="mt-1 text-[13px] text-muted">
-              {feed.status.last_error ?? "The data provider has not responded yet."} AeroTrack retries
-              automatically.
+              The worldwide feed is unavailable on this server, so live aircraft are loaded region by region.
             </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                className={buttonClasses("primary", "sm")}
+                onClick={() => mapRef.current?.flyTo(view.longitude, view.latitude, REGIONAL_MIN_ZOOM + 1.5)}
+              >
+                Zoom in here
+              </button>
+              {[
+                { label: "London", lon: -0.3, lat: 51.5 },
+                { label: "New York", lon: -73.9, lat: 40.7 },
+                { label: "Dubai", lon: 55.3, lat: 25.2 },
+              ].map((place) => (
+                <button
+                  key={place.label}
+                  type="button"
+                  className={buttonClasses("secondary", "sm")}
+                  onClick={() => mapRef.current?.flyTo(place.lon, place.lat, 7)}
+                >
+                  {place.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

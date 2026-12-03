@@ -2,6 +2,7 @@
 
 import { clsx } from "clsx";
 import { useNow } from "@/hooks/use-now";
+import type { RegionalStatus } from "@/hooks/use-regional-traffic";
 import type { FeedStatus } from "@/lib/types";
 import { formatAge, formatNumber } from "@/lib/units";
 
@@ -48,6 +49,63 @@ export function describeFeed(status: FeedStatus | null, clientError: string | nu
         detail: status.last_error ? `Provider error: ${status.last_error}` : "No data received yet",
       };
   }
+}
+
+/** Status for regional (viewport) live traffic, with the required ODbL attribution. */
+export function RegionalStatusBadge({
+  active,
+  status,
+  error,
+  count,
+}: {
+  active: boolean;
+  status: RegionalStatus | null;
+  error: string | null;
+  count: number;
+}) {
+  const now = useNow(5000);
+  const state = !active ? null : error && !status ? "unavailable" : (status?.state ?? null);
+  const detail = !active
+    ? "Zoom in to load live aircraft"
+    : state === "live"
+      ? `Regional · updated ${status?.data_time && now ? formatAge(status.data_time, now) : "recently"}`
+      : state === "stale"
+        ? `Showing cached data · ${status?.last_error ?? "provider limit"}`
+        : state === "unavailable"
+          ? (status?.last_error ?? error ?? "Regional data unavailable")
+          : "Loading regional traffic…";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center gap-2.5 rounded-md border border-border bg-surface/95 px-3 py-1.5 text-[12px] shadow-panel backdrop-blur"
+    >
+      <span
+        className={clsx(
+          "size-2 rounded-full",
+          state ? DOT[state] : "bg-subtle",
+          state === "live" && "animate-pulse-dot",
+        )}
+      />
+      <span className="font-medium text-fg">
+        {state === "live" ? "Live" : state ? LABELS[state] : "Regional"}
+      </span>
+      {active && state !== "unavailable" && (
+        <span className="tabular text-muted">{formatNumber(count)} aircraft</span>
+      )}
+      <span className="hidden truncate text-subtle sm:inline" suppressHydrationWarning>
+        {detail}
+      </span>
+      <a
+        href="https://adsb.lol"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="shrink-0 text-subtle underline hover:text-muted"
+      >
+        adsb.lol
+      </a>
+    </div>
+  );
 }
 
 export function FeedStatusBadge({

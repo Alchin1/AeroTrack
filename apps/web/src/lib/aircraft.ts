@@ -1,4 +1,4 @@
-import type { Aircraft, AircraftFeed } from "./types";
+import type { Aircraft, AircraftFeed, FlightPhase } from "./types";
 import { M_TO_FT, MS_TO_KT } from "./units";
 
 const EARTH_RADIUS_M = 6_371_008.8;
@@ -50,6 +50,15 @@ export function decodeFeed(feed: AircraftFeed): Aircraft[] {
     });
   }
   return result;
+}
+
+/** Flight phase from vertical rate, matching the API's ±1.5 m/s (≈300 ft/min) threshold. */
+export function flightPhase(a: Pick<Aircraft, "on_ground" | "vertical_rate">): FlightPhase {
+  if (a.on_ground) return "ground";
+  if (a.vertical_rate === null) return "unknown";
+  if (a.vertical_rate > 1.5) return "climbing";
+  if (a.vertical_rate < -1.5) return "descending";
+  return "level";
 }
 
 export function altitudeOf(a: Pick<Aircraft, "baro_altitude" | "geo_altitude">): number | null {
