@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import {
-  AirportFlightsSection,
+  AirportSchedules,
   AirportTrafficSection,
   AirportWeatherCard,
 } from "@/components/airports/airport-live";
@@ -93,7 +93,7 @@ async function AirportContent({ params }: { params: Promise<{ code: string }> })
             lat={airport.lat}
             lon={airport.lon}
           />
-          <AirportFlightsSection code={airport.code} />
+          <AirportSchedules code={airport.code} />
         </div>
         <aside className="space-y-6">
           <AirportWeatherCard code={airport.code} />

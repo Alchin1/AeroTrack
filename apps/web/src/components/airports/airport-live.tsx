@@ -353,8 +353,8 @@ export function AirportFlightsSection({ code }: { code: string }) {
         <Skeleton className="h-32 w-full" />
       ) : state.unsupported ? (
         <EmptyState
-          title="Flight history isn't available on this server"
-          description="Recorded arrivals and departures come from the OpenSky Network and require API credentials, which this deployment has not configured. Live traffic above is still available."
+          title="Flight schedules aren't available on this server"
+          description="Scheduled flights and their status need an AirLabs API key, and recorded arrivals and departures need OpenSky credentials. Neither is configured on this deployment, so no flight list is shown rather than an estimated one. Live traffic above is still available."
         />
       ) : state.error ? (
         <ErrorState title="Flight history unavailable" message={state.error} />
@@ -431,6 +431,186 @@ export function AirportFlightsSection({ code }: { code: string }) {
             </div>
           )}
           <p className="text-[11px] text-subtle">{state.data?.source}. Times in UTC.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+interface ScheduleRow {
+  flight_iata: string | null;
+  flight_icao: string | null;
+  airline_iata: string | null;
+  dep_iata: string | null;
+  arr_iata: string | null;
+  dep_time: string | null;
+  dep_estimated: string | null;
+  dep_actual: string | null;
+  arr_time: string | null;
+  arr_estimated: string | null;
+  arr_actual: string | null;
+  dep_terminal: string | null;
+  dep_gate: string | null;
+  arr_terminal: string | null;
+  arr_gate: string | null;
+  status: string | null;
+  dep_delayed: number | null;
+  arr_delayed: number | null;
+}
+
+interface ScheduleResponse {
+  departures: ScheduleRow[];
+  arrivals: ScheduleRow[];
+  fetched_at: number;
+  time_zone_note: string;
+  source: string;
+}
+
+const STATUS_TONE: Record<string, "neutral" | "accent" | "success" | "danger"> = {
+  scheduled: "neutral",
+  active: "accent",
+  landed: "success",
+  cancelled: "danger",
+};
+
+const clock = (value: string | null) => (value ? value.slice(11, 16) : null);
+
+/** Scheduled flights (AirLabs) when configured; otherwise recorded OpenSky flights. */
+export function AirportSchedules({ code }: { code: string }) {
+  const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
+  const [state, setState] = useState<"loading" | "ok" | "unsupported" | "error">("loading");
+  const [message, setMessage] = useState<string | null>(null);
+  const [tab, setTab] = useState<"departures" | "arrivals">("departures");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiGet<ScheduleResponse>(`/api/v1/airports/${code}/schedule`, undefined, { signal: controller.signal })
+      .then((data) => {
+        setSchedule(data);
+        setState("ok");
+      })
+      .catch((e: unknown) => {
+        if (e instanceof DOMException) return;
+        setState(e instanceof ApiError && e.status === 501 ? "unsupported" : "error");
+        setMessage(e instanceof Error ? e.message : null);
+      });
+    return () => controller.abort();
+  }, [code]);
+
+  if (state === "loading") return <Skeleton className="h-32 w-full" />;
+  if (state === "unsupported") return <AirportFlightsSection code={code} />;
+
+  const rows = schedule?.[tab] ?? [];
+  const departures = tab === "departures";
+  return (
+    <section aria-labelledby="schedule-heading" className="space-y-3">
+      <h2 id="schedule-heading" className="text-lg font-semibold text-fg">
+        Departures and arrivals
+      </h2>
+      {state === "error" ? (
+        <ErrorState title="Flight schedules unavailable" message={message} />
+      ) : (
+        <>
+          <div role="tablist" aria-label="Flight direction" className="flex gap-1">
+            {(["departures", "arrivals"] as const).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                type="button"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={clsx(
+                  "rounded-md px-3 py-1.5 text-[13px] font-medium capitalize",
+                  tab === t ? "bg-surface-2 text-fg" : "text-muted hover:text-fg",
+                )}
+              >
+                {t} ({schedule?.[t].length ?? 0})
+              </button>
+            ))}
+          </div>
+          {rows.length === 0 ? (
+            <EmptyState
+              title={`No scheduled ${tab} returned`}
+              description="The schedule source lists no flights for this airport in the next few hours."
+            />
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[620px] text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-2 text-xs text-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Flight
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      {departures ? "To" : "From"}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Scheduled
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Expected / actual
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      {departures ? "Terminal · gate" : "Terminal · gate"}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Status
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.slice(0, 50).map((f, i) => {
+                    const other = departures ? f.arr_iata : f.dep_iata;
+                    const scheduled = clock(departures ? f.dep_time : f.arr_time);
+                    const latest = clock(
+                      departures ? (f.dep_actual ?? f.dep_estimated) : (f.arr_actual ?? f.arr_estimated),
+                    );
+                    const terminal = departures ? f.dep_terminal : f.arr_terminal;
+                    const gate = departures ? f.dep_gate : f.arr_gate;
+                    const delay = departures ? f.dep_delayed : f.arr_delayed;
+                    return (
+                      <tr
+                        key={`${f.flight_iata ?? f.flight_icao}-${i}`}
+                        className="border-b border-border bg-surface last:border-0"
+                      >
+                        <td className="px-4 py-2.5 font-medium text-fg">
+                          {f.flight_iata ?? f.flight_icao ?? "—"}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-muted">
+                          {other ? (
+                            <Link href={`/airports/${other}`} className="hover:text-accent">
+                              {other}
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="tabular px-4 py-2.5 text-muted">{scheduled ?? "—"}</td>
+                        <td className="tabular px-4 py-2.5 text-muted">
+                          {latest ?? "—"}
+                          {delay ? <span className="ml-1 text-warning">+{delay} min</span> : null}
+                        </td>
+                        <td className="px-4 py-2.5 text-muted">
+                          {[terminal, gate].filter(Boolean).join(" · ") || "—"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {f.status ? (
+                            <Badge tone={STATUS_TONE[f.status] ?? "neutral"}>{f.status}</Badge>
+                          ) : (
+                            <span className="text-subtle">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-[11px] text-subtle">
+            Source: {schedule?.source}. {schedule?.time_zone_note} Fields the source does not provide are
+            shown as “—”.
+          </p>
         </>
       )}
     </section>
