@@ -18,6 +18,7 @@ from app.core.config import Settings
 from app.providers.adsblol import AdsbLolClient
 from app.providers.models import STATE_FIELDS
 from app.providers.opensky import ProviderError
+from app.services.history import HistoryStore
 
 logger = logging.getLogger("aerotrack.regional")
 
@@ -34,8 +35,15 @@ def snap(lat: float, lon: float, radius_nm: float) -> tuple[float, float, int]:
 
 
 class RegionalTrafficService:
-    def __init__(self, client: AdsbLolClient, cache: CacheBackend, settings: Settings) -> None:
+    def __init__(
+        self,
+        client: AdsbLolClient,
+        cache: CacheBackend,
+        settings: Settings,
+        history: HistoryStore | None = None,
+    ) -> None:
         self._client = client
+        self._history = history
         self._cache = cache
         self._settings = settings
 
@@ -84,6 +92,11 @@ class RegionalTrafficService:
             "rows": [s.to_row() for s in states],
             "hints": hints,
         }
+        if self._history is not None and self._settings.store_positions:
+            try:
+                await self._history.record_positions(states, int(data_time))
+            except Exception as exc:
+                logger.warning("failed to store regional positions", extra={"error": str(exc)})
         # Keep the entry well beyond its freshness window so it can be served stale.
         await set_json(self._cache, key, entry, 6 * 3600)
         return self._response(entry, "live")

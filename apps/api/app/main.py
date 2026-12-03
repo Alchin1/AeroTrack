@@ -89,7 +89,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         traffic=traffic,
         enrichment=enrichment,
         opensky=opensky,
-        regional=RegionalTrafficService(AdsbLolClient(settings, http), cache, settings),
+        regional=RegionalTrafficService(AdsbLolClient(settings, http), cache, settings, history),
     )
 
 

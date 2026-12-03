@@ -11,7 +11,7 @@ from sqlalchemy import delete, distinct, func, insert, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.db.models import PositionReport, TrafficSnapshotRecord
-from app.providers.models import TrafficSnapshot
+from app.providers.models import AircraftState, TrafficSnapshot
 
 logger = logging.getLogger("aerotrack.history")
 _BATCH = 2000
@@ -91,6 +91,44 @@ class HistoryStore:
                 "ms": round((time.perf_counter() - started) * 1000),
             },
         )
+
+    async def record_positions(self, states: list[AircraftState], data_time: int) -> int:
+        """Store airborne positions from a partial (regional) update, skipping duplicates."""
+        rows = [
+            {
+                "data_time": s.time_position or data_time,
+                "icao24": s.icao24,
+                "callsign": s.callsign,
+                "latitude": s.latitude,
+                "longitude": s.longitude,
+                "altitude": s.altitude,
+                "velocity": s.velocity,
+                "true_track": s.true_track,
+                "vertical_rate": s.vertical_rate,
+                "on_ground": False,
+            }
+            for s in states
+            if s.has_position and not s.on_ground
+        ]
+        if not rows:
+            return 0
+        async with self._sessions() as session, session.begin():
+            existing = await session.execute(
+                select(PositionReport.icao24, PositionReport.data_time).where(
+                    PositionReport.icao24.in_({r["icao24"] for r in rows}),
+                    PositionReport.data_time >= min(r["data_time"] for r in rows),
+                )
+            )
+            seen = {(icao, t) for icao, t in existing.all()}
+            fresh = [r for r in rows if (r["icao24"], r["data_time"]) not in seen]
+            for start in range(0, len(fresh), _BATCH):
+                await session.execute(insert(PositionReport), fresh[start : start + _BATCH])
+            await session.execute(
+                delete(PositionReport).where(
+                    PositionReport.data_time < data_time - self._position_retention
+                )
+            )
+        return len(fresh)
 
     async def trend(self, hours: int) -> list[dict[str, Any]]:
         since = datetime.now(UTC) - timedelta(hours=hours)

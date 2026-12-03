@@ -149,3 +149,18 @@ def test_details_for_regional_aircraft_resolve_route_by_callsign(client: TestCli
     assert body["tracked"] is False
     assert body["route"]["origin"]["iata"] == "STN"
     assert body["airline"]["icao"] == "RYR"
+
+
+@respx.mock
+def test_regional_positions_build_a_track(client: TestClient) -> None:
+    respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE, GROUND))
+    )
+    client.get("/api/v1/aircraft/area", params={"lat": 51.5, "lon": -0.4})
+    client.get("/api/v1/aircraft/area", params={"lat": 51.5, "lon": -0.4})  # cached: no duplicate
+    points = client.get("/api/v1/aircraft/4ca87c/track").json()["points"]
+    assert len(points) == 1
+    assert points[0]["latitude"] == 51.5
+    assert (
+        client.get("/api/v1/aircraft/abcdef/track").json()["points"] == []
+    )  # ground traffic skipped
