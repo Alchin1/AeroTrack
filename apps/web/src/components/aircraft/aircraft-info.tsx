@@ -78,8 +78,8 @@ export function RouteSummary({ details }: { details: AircraftDetails }) {
         <RouteEnd airport={route.destination} align="right" />
       </div>
       <p className="mt-2 text-[11px] leading-snug text-subtle">
-        Scheduled route for callsign {route.callsign ?? details.state?.callsign} from the adsbdb callsign
-        database. It may differ from the flight actually being operated.
+        Scheduled route for callsign {route.callsign ?? details.state?.callsign} from the Virtual Radar Server
+        standing-data (CC0) route database. It may differ from the flight actually being operated.
       </p>
     </div>
   );

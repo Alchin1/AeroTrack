@@ -60,7 +60,10 @@ test.describe("core user flows", () => {
     await link.click();
     await expect(page.getByRole("heading", { level: 1, name: "Zürich Airport" })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Runways/ })).toBeVisible();
-    await expect(page.getByText("Flight schedules aren't available on this server")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Live arrivals and departures" })).toBeVisible();
+    await expect(
+      page.getByText("Full schedules are not configured on this deployment.", { exact: false }),
+    ).toBeVisible();
   });
 
   test("analytics dashboard renders charts with table alternatives", async ({ page }) => {

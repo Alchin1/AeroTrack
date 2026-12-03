@@ -16,6 +16,7 @@ import type {
   AirportFlights,
   AirportTraffic,
   AirportWeather,
+  CoverageAssessment,
   PlatformStatus,
   TrafficActivity,
 } from "@/lib/types";
@@ -360,23 +361,20 @@ export function AirportFlightsSection({
   return (
     <section aria-labelledby="flights-heading" className="space-y-3">
       <h2 id="flights-heading" className="text-lg font-semibold text-fg">
-        Arrivals and departures
+        {state.unsupported ? "Live arrivals and departures" : "Arrivals and departures"}
       </h2>
       {!loaded ? (
         <Skeleton className="h-32 w-full" />
       ) : state.unsupported ? (
-        <EmptyState
-          title={
-            schedulesPending
-              ? "Flight schedules are coming soon"
-              : "Flight schedules aren't available on this server"
-          }
-          description={
-            schedulesPending
-              ? "A schedule source is configured, but schedules are not shown publicly until the provider confirms that its free plan permits public display. No estimated list is shown in the meantime. Live traffic above is still available."
-              : "Scheduled flights and their status need an AirLabs API key, and recorded arrivals and departures need OpenSky credentials. Neither is configured on this deployment, so no flight list is shown rather than an estimated one. Live traffic above is still available."
-          }
-        />
+        <div className="space-y-3">
+          <LiveFlightsBoard code={code} />
+          <p className="text-[11px] text-subtle">
+            {schedulesPending
+              ? "Full schedules from a third-party provider will appear here once the provider confirms that public display is permitted."
+              : "Full schedules are not configured on this deployment."}{" "}
+            The board above shows only tracked flights; no estimated schedule is shown.
+          </p>
+        </div>
       ) : state.error ? (
         <ErrorState title="Flight history unavailable" message={state.error} />
       ) : (
@@ -685,5 +683,165 @@ export function AirportSchedules({ code }: { code: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+interface LiveFlight {
+  icao24: string;
+  callsign: string | null;
+  airline: string | null;
+  baro_altitude: number | null;
+  geo_altitude: number | null;
+  velocity: number | null;
+  on_ground: boolean;
+  distance_km: number;
+  phase: string;
+  route: string[];
+  other_airport: { code: string; icao: string; name: string | null; municipality: string | null };
+}
+
+interface LiveFlightsResponse {
+  inbound: LiveFlight[];
+  outbound: LiveFlight[];
+  excluded_implausible: number;
+  airline_aircraft_considered: number;
+  coverage: CoverageAssessment;
+  status: { state: string; data_time: number | null; source?: string };
+  route_source: string;
+  position_source: string | null;
+}
+
+/** Tracked aircraft whose filed (CC0) route starts or ends at this airport. */
+export function LiveFlightsBoard({ code }: { code: string }) {
+  const { units } = usePreferences();
+  const { data, error, loading } = useApi<LiveFlightsResponse>(
+    `/api/v1/airports/${code}/live-flights`,
+    undefined,
+    90_000,
+  );
+  const [tab, setTab] = useState<"inbound" | "outbound">("inbound");
+
+  if (loading && !data) return <Skeleton className="h-40 w-full" />;
+  if (error && !data) return <ErrorState title="Live flights unavailable" message={error} />;
+  if (!data) return null;
+
+  const rows = data[tab];
+  const total = data.inbound.length + data.outbound.length;
+  return (
+    <div className="space-y-3">
+      <p className="text-[13px] text-muted">
+        Aircraft tracked right now whose filed route {tab === "inbound" ? "ends" : "starts"} here. This is
+        live traffic, not a complete schedule.
+      </p>
+      <div role="tablist" aria-label="Direction" className="flex gap-1">
+        {(["inbound", "outbound"] as const).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            type="button"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={clsx(
+              "rounded-md px-3 py-1.5 text-[13px] font-medium",
+              tab === t ? "bg-surface-2 text-fg" : "text-muted hover:text-fg",
+            )}
+          >
+            {t === "inbound" ? "Arriving" : "Departed"} ({data[t].length})
+          </button>
+        ))}
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState
+          title={
+            total === 0 && data.coverage.level !== "good"
+              ? "No tracked flights — likely a coverage gap"
+              : `No tracked ${tab === "inbound" ? "arrivals" : "departures"} right now`
+          }
+          description={
+            total === 0 && data.coverage.level !== "good"
+              ? data.coverage.message
+              : "No tracked aircraft with a matching filed route are within about 250 NM at the moment."
+          }
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full min-w-[620px] text-left text-[13px]">
+            <thead className="border-b border-border bg-surface-2 text-xs text-subtle">
+              <tr>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Flight
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  {tab === "inbound" ? "From" : "To"}
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Distance from airport
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Altitude
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((f) => (
+                <tr
+                  key={f.icao24}
+                  className="border-b border-border bg-surface last:border-0 hover:bg-surface-hover"
+                >
+                  <td className="px-4 py-2.5">
+                    <Link href={`/map?ac=${f.icao24}`} className="font-medium text-fg hover:text-accent">
+                      {f.callsign}
+                    </Link>
+                    <span className="block text-[11px] text-subtle">
+                      {f.airline ?? "Airline unavailable"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <Link
+                      href={`/airports/${f.other_airport.code}`}
+                      className="font-mono text-fg hover:text-accent"
+                    >
+                      {f.other_airport.code}
+                    </Link>
+                    <span className="block text-[11px] text-subtle">
+                      {f.other_airport.municipality ?? f.other_airport.name ?? ""}
+                    </span>
+                  </td>
+                  <td className="tabular px-4 py-2.5 text-muted">
+                    {formatDistance(f.distance_km, units.distance)}
+                  </td>
+                  <td className="tabular px-4 py-2.5 text-muted">
+                    {f.on_ground
+                      ? "On ground"
+                      : formatAltitude(f.baro_altitude ?? f.geo_altitude, units.altitude)}
+                  </td>
+                  <td className="px-4 py-2.5 text-muted capitalize">{f.on_ground ? "On ground" : f.phase}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[11px] text-subtle">
+        Positions: {data.position_source ?? "unavailable"}
+        {data.status.data_time ? ` · updated ${formatUtcDateTime(data.status.data_time)}` : ""}. Routes:{" "}
+        <a
+          href="https://github.com/vradarserver/standing-data"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          Virtual Radar Server standing data
+        </a>{" "}
+        (CC0); filed routes can differ from the flight actually operated
+        {data.excluded_implausible
+          ? `, so ${data.excluded_implausible} flight(s) whose heading contradicts their route were left out`
+          : ""}
+        .
+      </p>
+    </div>
   );
 }

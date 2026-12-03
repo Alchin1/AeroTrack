@@ -23,17 +23,24 @@ const SOURCES = [
     terms: "Open Database License (ODbL) 1.0. Data © adsb.lol contributors.",
   },
   {
-    name: "AirLabs (optional)",
+    name: "AirLabs (not shown publicly)",
     href: "https://airlabs.co",
-    use: "Scheduled departures and arrivals with flight status for airport pages, when the deployment has an API key.",
-    terms: "Free API key; shown only when configured. Fields the source does not provide are left blank.",
+    use: "Scheduled departures and arrivals with flight status. Connected and verified, but not displayed publicly.",
+    terms:
+      "AirLabs describes its free plan as a trial and grants free access to non-commercial projects on request, so schedules stay hidden until that permission is granted.",
   },
   {
     name: "adsbdb",
     href: "https://www.adsbdb.com",
-    use: "Aircraft registry details (registration, type, owner) by Mode S address, and scheduled routes associated with callsigns.",
+    use: "Aircraft registry details (registration, type, owner) by Mode S address.",
+    terms: "Free public API; aircraft data credited by adsbdb to PlaneBase. adsbdb's route data is not used.",
+  },
+  {
+    name: "Virtual Radar Server standing data",
+    href: "https://github.com/vradarserver/standing-data",
+    use: "Filed routes for airline callsigns, used for aircraft routes and live arrivals and departures at airports.",
     terms:
-      "Free public API. Routes are scheduled associations and may not match the flight actually operated.",
+      "CC0 1.0 (public domain dedication); routes contributed by Virtual Radar Server users. Filed routes can differ from the flight operated.",
   },
   {
     name: "Planespotters.net",

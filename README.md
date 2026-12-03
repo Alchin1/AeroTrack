@@ -239,6 +239,7 @@ Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Units are metres, 
 | `GET /api/v1/airports/{code}` | Airport details and runways (IATA or ICAO) |
 | `GET /api/v1/airports/{code}/traffic` | Aircraft within `radius_km` with inferred activity, plus regional count and coverage assessment |
 | `GET /api/v1/airports/{code}/weather` | METAR and TAF |
+| `GET /api/v1/airports/{code}/live-flights` | Tracked aircraft whose CC0 filed route ends (inbound) or starts (outbound) at the airport, with implausible headings excluded |
 | `GET /api/v1/airports/{code}/schedule` | Scheduled departures and arrivals with status (AirLabs key required; otherwise `501`) |
 | `GET /api/v1/airports/{code}/flights` | Recorded arrivals and departures (OpenSky credentials required; otherwise `501`) |
 | `GET /api/v1/airlines`, `/airlines/{icao}` | Airline directory with live counts; live fleet |
@@ -278,8 +279,9 @@ GitHub Actions runs all three suites on every push and pull request. Releases ar
 | --- | --- | --- |
 | [The OpenSky Network](https://opensky-network.org) | Live aircraft states; airport flights | Non-commercial use with attribution |
 | [adsb.lol](https://adsb.lol) | Regional live aircraft (hosted fallback) | ODbL 1.0, attribution |
-| [adsbdb](https://www.adsbdb.com) | Aircraft registry; callsign routes | Free public API |
-| [AirLabs](https://airlabs.co) (optional) | Airport schedules and flight status | Free API key; enabled with `AEROTRACK_AIRLABS_API_KEY` |
+| [adsbdb](https://www.adsbdb.com) | Aircraft registry | Free public API (its route data is not used: publishing it requires the author's permission) |
+| [VRS standing data](https://github.com/vradarserver/standing-data) | Filed callsign routes; live arrivals and departures | CC0 1.0 |
+| [AirLabs](https://airlabs.co) (not public) | Airport schedules and flight status | Free key, verified; public display stays off (`AEROTRACK_AIRLABS_PUBLIC=false`) because AirLabs' FAQ calls the free plan a trial and grants non-commercial access on request |
 | [Planespotters.net](https://www.planespotters.net/photo/api) | Aircraft photos | Credit and link to each photo |
 | [NOAA Aviation Weather Center](https://aviationweather.gov) | METAR and TAF | US Government public data |
 | [OurAirports](https://ourairports.com/data/) | Airports and runways | Public domain |

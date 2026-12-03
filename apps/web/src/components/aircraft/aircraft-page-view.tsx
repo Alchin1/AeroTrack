@@ -246,7 +246,7 @@ export function AircraftPageView({ icao24 }: { icao24: string }) {
           {state && (
             <p className="text-[11px] text-subtle">
               Current altitude {formatAltitude(altitudeOf(state), units.altitude)}. Positions from the OpenSky
-              Network; registry and route data from adsbdb.
+              Network; registry data from adsbdb; routes from Virtual Radar Server standing data (CC0).
             </p>
           )}
         </aside>
