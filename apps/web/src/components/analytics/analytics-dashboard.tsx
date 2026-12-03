@@ -11,6 +11,7 @@ import { useApi } from "@/hooks/use-api";
 import type { AnalyticsSummary, FeedStatus, FlightPhase, TrendPoint } from "@/lib/types";
 import { formatNumber, formatUtcDateTime } from "@/lib/units";
 import { ChartCard, HorizontalBars, TrendChart, VerticalBars } from "./charts";
+import { HubAnalytics } from "./hub-analytics";
 
 const PHASE_LABELS: Record<FlightPhase, string> = {
   level: "Level flight",
@@ -88,12 +89,8 @@ export function AnalyticsDashboard() {
     );
   }
   if (!s) {
-    return (
-      <EmptyState
-        title="No traffic snapshot yet"
-        description="Analytics appear once the server has received its first snapshot from the data provider."
-      />
-    );
+    // No worldwide snapshot on this server: fall back to hub samples.
+    return <HubAnalytics />;
   }
 
   return (

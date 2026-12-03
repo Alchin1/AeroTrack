@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ErrorState } from "@/components/ui/states";
+import { useHubSample } from "@/components/analytics/hub-analytics";
 import { useApi } from "@/hooks/use-api";
 import { EMERGENCY_SQUAWKS } from "@/lib/aircraft";
 import { usePreferences } from "@/lib/preferences";
@@ -22,13 +23,24 @@ export function LiveStats() {
     undefined,
     60_000,
   );
-  const totals = data?.summary?.totals;
-  const items = [
-    { label: "Aircraft tracked", value: totals?.tracked },
-    { label: "Airborne now", value: totals?.airborne },
-    { label: "Countries of registration", value: totals?.countries },
-    { label: "Airlines in the air", value: totals?.airlines },
-  ];
+  const globalMissing = Boolean(data) && !data?.summary;
+  const hub = useHubSample(globalMissing);
+  const sample = hub.data?.sample ?? null;
+  const totals = data?.summary?.totals ?? sample?.summary.totals;
+  const items =
+    sample && !data?.summary
+      ? [
+          { label: `Aircraft near ${sample.hubs.length} major hubs`, value: totals?.tracked },
+          { label: "Airborne in those areas", value: totals?.airborne },
+          { label: "Hub areas sampled", value: sample.hubs.filter((h) => h.aircraft !== null).length },
+          { label: "Airlines in the air", value: totals?.airlines },
+        ]
+      : [
+          { label: "Aircraft tracked", value: totals?.tracked },
+          { label: "Airborne now", value: totals?.airborne },
+          { label: "Countries of registration", value: totals?.countries },
+          { label: "Airlines in the air", value: totals?.airlines },
+        ];
   return (
     <section aria-labelledby="live-stats" className="border-y border-border bg-bg-elevated/60">
       <h2 id="live-stats" className="sr-only">
@@ -38,7 +50,7 @@ export function LiveStats() {
         {items.map((item) => (
           <div key={item.label} className="bg-bg-elevated px-4 py-6 sm:px-6 lg:px-8">
             <p className="text-xs text-subtle">{item.label}</p>
-            {loading && !data ? (
+            {(loading && !data) || (globalMissing && hub.loading && !sample) ? (
               <Skeleton className="mt-2 h-8 w-24" />
             ) : (
               <p className="tabular mt-1 text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
@@ -53,7 +65,9 @@ export function LiveStats() {
           ? "Live statistics are temporarily unavailable."
           : data?.summary
             ? `Computed from the OpenSky Network snapshot of ${formatUtcDateTime(data.summary.data_time)}${data.summary.is_demo ? " (demonstration data)" : ""}.`
-            : "Waiting for the first data snapshot."}
+            : sample
+              ? `Live aircraft within ${sample.radius_nm} NM of ${sample.hubs.length} major hubs, sampled ${formatUtcDateTime(sample.data_time)} from adsb.lol (ODbL). The worldwide feed is unavailable on this server.`
+              : "Waiting for the first data snapshot."}
       </p>
     </section>
   );
@@ -106,7 +120,10 @@ export function Highlights() {
     undefined,
     120_000,
   );
-  const h = data?.highlights;
+  const hubFallback = Boolean(data) && !data?.highlights;
+  const hub = useHubSample(hubFallback);
+  const h = data?.highlights ?? hub.data?.sample?.highlights ?? null;
+  const fromHubs = !data?.highlights && Boolean(hub.data?.sample);
 
   if (error && !data) {
     return (
@@ -206,8 +223,11 @@ export function Highlights() {
       </div>
       {h && (
         <p className="text-[11px] text-subtle lg:col-span-2">
-          <Badge>Source</Badge> OpenSky Network snapshot of {formatUtcDateTime(h.data_time)}. Implausible
-          transponder values are excluded from the speed and altitude rankings.
+          <Badge>Source</Badge>{" "}
+          {fromHubs
+            ? `Live aircraft within 250 NM of major hubs from adsb.lol (ODbL), sampled ${formatUtcDateTime(h.data_time)}; rankings cover those areas only.`
+            : `OpenSky Network snapshot of ${formatUtcDateTime(h.data_time)}.`}{" "}
+          Implausible transponder values are excluded from the speed and altitude rankings.
         </p>
       )}
     </div>
