@@ -1,0 +1,407 @@
+"use client";
+
+import { clsx } from "clsx";
+import { ArrowDownRight, ArrowUpRight, CloudSun, Info, Radar } from "lucide-react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { FeedStatusBadge } from "@/components/map/feed-status";
+import { Badge, Button, Panel, Select, Skeleton } from "@/components/ui/primitives";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { useApi } from "@/hooks/use-api";
+import { altitudeOf } from "@/lib/aircraft";
+import { ApiError, apiGet } from "@/lib/api";
+import { usePreferences } from "@/lib/preferences";
+import type { AirportFlights, AirportTraffic, AirportWeather, TrafficActivity } from "@/lib/types";
+import {
+  formatAltitude,
+  formatDistance,
+  formatSpeed,
+  formatTemperature,
+  formatUtcDateTime,
+  formatUtcTime,
+} from "@/lib/units";
+
+const TrafficMap = dynamic(() => import("@/components/map/traffic-map"), {
+  ssr: false,
+  loading: () => <div className="h-full w-full animate-pulse bg-surface-2" aria-hidden />,
+});
+
+const ACTIVITY: Record<TrafficActivity, { label: string; tone: "accent" | "cyan" | "neutral" | "success" }> =
+  {
+    approaching: { label: "Approaching", tone: "cyan" },
+    departing: { label: "Departing", tone: "success" },
+    on_ground: { label: "On ground", tone: "neutral" },
+    nearby: { label: "Nearby", tone: "accent" },
+  };
+
+const FLIGHT_CATEGORY: Record<string, string> = {
+  VFR: "Visual flight rules",
+  MVFR: "Marginal VFR",
+  IFR: "Instrument flight rules",
+  LIFR: "Low IFR",
+};
+
+export function AirportWeatherCard({ code }: { code: string }) {
+  const { units } = usePreferences();
+  const { data, error, loading } = useApi<AirportWeather>(
+    `/api/v1/airports/${code}/weather`,
+    undefined,
+    300_000,
+  );
+  const metar = data?.metar;
+  return (
+    <Panel>
+      <h2 className="flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-semibold text-fg">
+        <CloudSun className="size-4 text-cyan" aria-hidden /> Weather
+      </h2>
+      <div className="space-y-3 p-4 text-[13px]">
+        {loading && !data ? (
+          <Skeleton className="h-28 w-full" />
+        ) : error && !data ? (
+          <p className="text-muted">Weather data is temporarily unavailable.</p>
+        ) : !metar ? (
+          <p className="text-muted">No current METAR is published for {data?.station}.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {metar.flight_category && (
+                <Badge tone={metar.flight_category === "VFR" ? "success" : "warning"}>
+                  {metar.flight_category}
+                </Badge>
+              )}
+              <span className="text-subtle">
+                {metar.flight_category ? FLIGHT_CATEGORY[metar.flight_category] : ""}
+              </span>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+              <div>
+                <dt className="text-xs text-subtle">Temperature</dt>
+                <dd className="tabular text-fg">
+                  {formatTemperature(metar.temperature_c, units.temperature)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Dew point</dt>
+                <dd className="tabular text-fg">{formatTemperature(metar.dewpoint_c, units.temperature)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Wind</dt>
+                <dd className="tabular text-fg">
+                  {metar.wind_direction_deg === "VRB" ? "Variable" : `${metar.wind_direction_deg ?? "—"}°`} at{" "}
+                  {metar.wind_speed_kt ?? "—"} kt{metar.wind_gust_kt ? `, gusting ${metar.wind_gust_kt}` : ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Visibility</dt>
+                <dd className="tabular text-fg">{metar.visibility ?? "—"} sm</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Pressure</dt>
+                <dd className="tabular text-fg">
+                  {metar.altimeter_hpa ? `${Math.round(metar.altimeter_hpa)} hPa` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Clouds</dt>
+                <dd className="text-fg">
+                  {metar.clouds.length
+                    ? metar.clouds
+                        .map((c) => `${c.cover}${c.base ? ` ${c.base.toLocaleString()} ft` : ""}`)
+                        .join(", ")
+                    : "None reported"}
+                </dd>
+              </div>
+            </dl>
+            <div>
+              <p className="mb-1 text-xs text-subtle">
+                METAR · observed {metar.observed_epoch ? formatUtcDateTime(metar.observed_epoch) : "—"}
+              </p>
+              <p className="rounded bg-surface-2 px-2.5 py-2 font-mono text-[11.5px] leading-relaxed break-words text-muted">
+                {metar.raw}
+              </p>
+            </div>
+            {data?.taf?.raw && (
+              <details className="group">
+                <summary className="cursor-pointer text-xs text-subtle hover:text-muted">
+                  Terminal forecast (TAF)
+                </summary>
+                <p className="mt-1 rounded bg-surface-2 px-2.5 py-2 font-mono text-[11.5px] leading-relaxed break-words whitespace-pre-wrap text-muted">
+                  {data.taf.raw}
+                </p>
+              </details>
+            )}
+          </>
+        )}
+        <p className="text-[11px] text-subtle">
+          Source: NOAA Aviation Weather Center. Not for flight planning.
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
+export function AirportTrafficSection({
+  code,
+  name,
+  lat,
+  lon,
+}: {
+  code: string;
+  name: string;
+  lat: number;
+  lon: number;
+}) {
+  const { units } = usePreferences();
+  const [radius, setRadius] = useState(60);
+  const { data, error, loading, reload } = useApi<AirportTraffic>(
+    `/api/v1/airports/${code}/traffic`,
+    { radius_km: radius, limit: 150 },
+    45_000,
+  );
+  const counts = (data?.items ?? []).reduce<Record<string, number>>((acc, item) => {
+    acc[item.activity] = (acc[item.activity] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  return (
+    <section aria-labelledby="traffic-heading" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="traffic-heading" className="flex items-center gap-2 text-lg font-semibold text-fg">
+          <Radar className="size-5 text-cyan" aria-hidden /> Live traffic nearby
+        </h2>
+        <div className="flex items-center gap-2">
+          <label htmlFor="radius" className="text-[13px] text-muted">
+            Radius
+          </label>
+          <Select
+            id="radius"
+            value={radius}
+            onChange={(e) => setRadius(Number(e.target.value))}
+            className="h-8 w-28"
+          >
+            {[25, 60, 100, 200].map((r) => (
+              <option key={r} value={r}>
+                {formatDistance(r, units.distance)}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+      <div className="h-[380px] overflow-hidden rounded-lg border border-border">
+        <TrafficMap
+          center={[lon, lat]}
+          zoom={radius > 100 ? 7 : 8.3}
+          aircraft={data?.items ?? []}
+          marker={{ code, name }}
+          label={`Aircraft near ${name}`}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <FeedStatusBadge status={data?.status ?? null} error={error} />
+        {(["approaching", "departing", "on_ground", "nearby"] as const).map((activity) => (
+          <Badge key={activity} tone={ACTIVITY[activity].tone}>
+            {ACTIVITY[activity].label} {counts[activity] ?? 0}
+          </Badge>
+        ))}
+      </div>
+      {error && !data ? (
+        <ErrorState
+          title="Live traffic unavailable"
+          message={error}
+          action={
+            <Button size="sm" variant="secondary" onClick={reload}>
+              Retry
+            </Button>
+          }
+        />
+      ) : loading && !data ? (
+        <Skeleton className="h-48 w-full" />
+      ) : data && data.items.length === 0 ? (
+        <EmptyState
+          title="No tracked aircraft nearby"
+          description={`No aircraft were reported within ${formatDistance(radius, units.distance)} in the latest snapshot.`}
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full min-w-[640px] text-left text-[13px]">
+            <thead className="border-b border-border bg-surface-2 text-xs text-subtle">
+              <tr>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Flight
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Activity
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Altitude
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Speed
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-medium">
+                  Distance
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.items.slice(0, 40).map((a) => (
+                <tr
+                  key={a.icao24}
+                  className="border-b border-border bg-surface last:border-0 hover:bg-surface-hover"
+                >
+                  <td className="px-4 py-2.5">
+                    <Link href={`/map?ac=${a.icao24}`} className="font-medium text-fg hover:text-accent">
+                      {a.callsign ?? a.icao24.toUpperCase()}
+                    </Link>
+                    <span className="block text-xs text-subtle">
+                      {a.origin_country ?? "Unknown registry"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <Badge tone={ACTIVITY[a.activity].tone}>
+                      {a.activity === "approaching" && <ArrowDownRight className="size-3" aria-hidden />}
+                      {a.activity === "departing" && <ArrowUpRight className="size-3" aria-hidden />}
+                      {ACTIVITY[a.activity].label}
+                    </Badge>
+                  </td>
+                  <td className="tabular px-4 py-2.5 text-muted">
+                    {a.on_ground ? "Ground" : formatAltitude(altitudeOf(a), units.altitude)}
+                  </td>
+                  <td className="tabular px-4 py-2.5 text-muted">{formatSpeed(a.velocity, units.speed)}</td>
+                  <td className="tabular px-4 py-2.5 text-muted">
+                    {formatDistance(a.distance_km, units.distance)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="flex items-start gap-1.5 text-[11px] text-subtle">
+        <Info className="mt-px size-3 shrink-0" aria-hidden />
+        Activity is inferred from altitude, vertical rate and heading relative to the airport. It is not taken
+        from flight plans.
+      </p>
+    </section>
+  );
+}
+
+export function AirportFlightsSection({ code }: { code: string }) {
+  const [state, setState] = useState<{
+    data: AirportFlights | null;
+    error: string | null;
+    unsupported: boolean;
+  }>({ data: null, error: null, unsupported: false });
+  const [tab, setTab] = useState<"arrivals" | "departures">("arrivals");
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiGet<AirportFlights>(`/api/v1/airports/${code}/flights`, undefined, { signal: controller.signal })
+      .then((data) => setState({ data, error: null, unsupported: false }))
+      .catch((e: unknown) => {
+        if (e instanceof DOMException) return;
+        setState({
+          data: null,
+          error: e instanceof Error ? e.message : "Unavailable",
+          unsupported: e instanceof ApiError && e.status === 501,
+        });
+      })
+      .finally(() => !controller.signal.aborted && setLoaded(true));
+    return () => controller.abort();
+  }, [code]);
+
+  const flights = state.data?.[tab] ?? [];
+  return (
+    <section aria-labelledby="flights-heading" className="space-y-3">
+      <h2 id="flights-heading" className="text-lg font-semibold text-fg">
+        Arrivals and departures
+      </h2>
+      {!loaded ? (
+        <Skeleton className="h-32 w-full" />
+      ) : state.unsupported ? (
+        <EmptyState
+          title="Flight history isn't available on this server"
+          description="Recorded arrivals and departures come from the OpenSky Network and require API credentials, which this deployment has not configured. Live traffic above is still available."
+        />
+      ) : state.error ? (
+        <ErrorState title="Flight history unavailable" message={state.error} />
+      ) : (
+        <>
+          <div role="tablist" aria-label="Flight direction" className="flex gap-1">
+            {(["arrivals", "departures"] as const).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                type="button"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={clsx(
+                  "rounded-md px-3 py-1.5 text-[13px] font-medium capitalize",
+                  tab === t ? "bg-surface-2 text-fg" : "text-muted hover:text-fg",
+                )}
+              >
+                {t} ({state.data?.[t].length ?? 0})
+              </button>
+            ))}
+          </div>
+          {flights.length === 0 ? (
+            <EmptyState
+              title={`No recorded ${tab}`}
+              description="OpenSky publishes flights in batches; recent flights may not appear yet."
+            />
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[560px] text-left text-[13px]">
+                <thead className="border-b border-border bg-surface-2 text-xs text-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Callsign
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      {tab === "arrivals" ? "From" : "To"}
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      First seen
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">
+                      Last seen
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {flights.slice(0, 60).map((f, i) => {
+                    const other = tab === "arrivals" ? f.departure_airport : f.arrival_airport;
+                    return (
+                      <tr
+                        key={`${f.icao24}-${f.first_seen}-${i}`}
+                        className="border-b border-border bg-surface last:border-0"
+                      >
+                        <td className="px-4 py-2.5 font-medium text-fg">
+                          {f.callsign ?? f.icao24?.toUpperCase() ?? "—"}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-muted">
+                          {other ? (
+                            <Link href={`/airports/${other}`} className="hover:text-accent">
+                              {other}
+                            </Link>
+                          ) : (
+                            "Unknown"
+                          )}
+                        </td>
+                        <td className="tabular px-4 py-2.5 text-muted">{formatUtcTime(f.first_seen)}</td>
+                        <td className="tabular px-4 py-2.5 text-muted">{formatUtcTime(f.last_seen)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-[11px] text-subtle">{state.data?.source}. Times in UTC.</p>
+        </>
+      )}
+    </section>
+  );
+}
