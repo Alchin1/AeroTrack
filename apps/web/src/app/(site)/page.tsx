@@ -96,7 +96,7 @@ export default function HomePage() {
             </div>
             <Link
               href="/map"
-              className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface/95 px-3 py-1.5 text-xs font-medium text-fg shadow-panel backdrop-blur hover:border-border-strong"
+              className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface/95 px-3 py-1.5 text-xs font-medium text-fg shadow-panel backdrop-blur hover:border-border-strong"
             >
               Full map <ArrowRight className="size-3" aria-hidden />
             </Link>

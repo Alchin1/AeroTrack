@@ -2,12 +2,12 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useApi } from "@/hooks/use-api";
 import { MAP_STYLES } from "@/components/map/map-styles";
 import { useTrafficFeed } from "@/hooks/use-traffic-feed";
 import { altitudeOf, ALTITUDE_COLOR_STOPS } from "@/lib/aircraft";
 import { getPreferences, resolveTheme } from "@/lib/preferences";
-import type { Aircraft } from "@/lib/types";
 import { M_TO_FT } from "@/lib/units";
 import { FeedStatusBadge } from "../map/feed-status";
 
@@ -22,7 +22,23 @@ export default function MapPreview() {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const feed = useTrafficFeed();
-  const aircraftRef = useRef(feed.aircraft);
+  // Hosted deployments without the worldwide feed show the latest hub sample instead.
+  const globalDown = !feed.loading && feed.aircraft.length === 0 && feed.status?.state === "unavailable";
+  const hubs = useApi<{
+    data_time: number | null;
+    hubs?: number;
+    positions: [number, number, number | null, boolean][];
+  }>(globalDown ? "/api/v1/analytics/hubs/positions" : null, undefined, 300_000);
+  const points = useMemo<Point[]>(
+    () =>
+      globalDown
+        ? (hubs.data?.positions ?? []).filter((p) => !p[3]).map(([lon, lat, alt]) => [lon, lat, alt ?? 0])
+        : feed.aircraft
+            .filter((a) => !a.on_ground)
+            .map((a) => [a.longitude, a.latitude, Math.round((altitudeOf(a) ?? 0) * M_TO_FT)]),
+    [globalDown, hubs.data, feed.aircraft],
+  );
+  const aircraftRef = useRef(points);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -76,31 +92,43 @@ export default function MapPreview() {
   }, []);
 
   useEffect(() => {
-    aircraftRef.current = feed.aircraft;
-    if (mapRef.current) draw(mapRef.current, feed.aircraft);
-  }, [feed.aircraft]);
+    aircraftRef.current = points;
+    if (mapRef.current) draw(mapRef.current, points);
+  }, [points]);
 
   return (
     <div className="relative h-full w-full">
       <div ref={ref} className="h-full w-full" aria-label="Live air traffic globe preview" role="img" />
       <div className="pointer-events-none absolute top-3 left-3">
-        <FeedStatusBadge status={feed.status} error={feed.error} count={feed.aircraft.length} />
+        {globalDown ? (
+          <div className="flex items-center gap-2 rounded-md border border-border bg-surface/95 px-3 py-1.5 text-[12px] shadow-panel backdrop-blur">
+            <span className="size-2 rounded-full bg-success" aria-hidden />
+            <span className="font-medium text-fg">Sampled</span>
+            <span className="tabular text-muted">
+              {points.length.toLocaleString()} aircraft near {hubs.data?.hubs ?? 8} hubs
+            </span>
+            <span className="text-subtle">adsb.lol</span>
+          </div>
+        ) : (
+          <FeedStatusBadge status={feed.status} error={feed.error} count={feed.aircraft.length} />
+        )}
       </div>
     </div>
   );
 }
 
-function draw(map: maplibregl.Map, aircraft: Aircraft[]) {
+/** [longitude, latitude, altitude in feet] */
+type Point = [number, number, number];
+
+function draw(map: maplibregl.Map, points: Point[]) {
   const source = map.getSource("aircraft") as maplibregl.GeoJSONSource | undefined;
   if (!source) return; // drawn from the style.load handler once the source exists
   source.setData({
     type: "FeatureCollection",
-    features: aircraft
-      .filter((a) => !a.on_ground)
-      .map((a) => ({
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [a.longitude, a.latitude] },
-        properties: { alt: Math.round((altitudeOf(a) ?? 0) * M_TO_FT) },
-      })),
+    features: points.map(([lon, lat, alt]) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: { alt },
+    })),
   });
 }
