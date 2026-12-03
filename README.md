@@ -10,7 +10,7 @@ A full-stack aviation platform: a live global flight map, airport and airline in
 
 [![CI](https://github.com/Alchin1/AeroTrack/actions/workflows/ci.yml/badge.svg)](https://github.com/Alchin1/AeroTrack/actions/workflows/ci.yml)
 
-**Live site:** _deployment link will be added here once published_
+**Live site:** <https://aerotrack-bice.vercel.app> · **API docs:** <https://aerotrack-api-eight.vercel.app/docs>
 
 </div>
 
