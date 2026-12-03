@@ -230,17 +230,15 @@ export async function recordRecentView(
   ]);
   const supabase = getSupabase();
   if (!supabase || !signedIn) return;
-  await supabase
-    .from("recent_views")
-    .upsert(
-      {
-        item_type: entry.item_type,
-        item_ref: entry.item_ref,
-        label: entry.label,
-        viewed_at: entry.viewed_at,
-      },
-      { onConflict: "user_id,item_type,item_ref" },
-    );
+  await supabase.from("recent_views").upsert(
+    {
+      item_type: entry.item_type,
+      item_ref: entry.item_ref,
+      label: entry.label,
+      viewed_at: entry.viewed_at,
+    },
+    { onConflict: "user_id,item_type,item_ref" },
+  );
 }
 
 export async function listRecentViews(signedIn: boolean): Promise<RecentView[]> {
