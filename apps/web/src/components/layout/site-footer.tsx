@@ -47,7 +47,16 @@ export function SiteFooter() {
             >
               The OpenSky Network
             </a>
-            . Airport data from OurAirports. Not for navigation or operational use.
+            and{" "}
+            <a
+              className="underline hover:text-muted"
+              href="https://adsb.lol"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              adsb.lol
+            </a>{" "}
+            (ODbL). Airport data from OurAirports. Not for navigation or operational use.
           </p>
         </div>
         {COLUMNS.map((column) => (

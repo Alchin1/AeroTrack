@@ -144,8 +144,8 @@ export default function HomePage() {
             ))}
             <li className="flex flex-col justify-between bg-surface p-5">
               <p className="text-[13px] leading-relaxed text-muted">
-                Positions come from the OpenSky Network&apos;s volunteer receiver network. Coverage varies by
-                region.
+                Positions come from volunteer ADS-B receiver networks — the OpenSky Network and adsb.lol — so
+                coverage varies by region.
               </p>
               <Link
                 href="/about#data-sources"
