@@ -32,6 +32,7 @@ from app.providers.enrichment import EnrichmentClient
 from app.providers.opensky import OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
+from app.services.hubs import HubSampler
 from app.services.reference import ReferenceData
 from app.services.regional import RegionalTrafficService
 from app.services.traffic import TrafficService
@@ -79,6 +80,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         authenticated=settings.has_opensky_credentials,
     )
     enrichment = EnrichmentService(EnrichmentClient(settings, http), cache)
+    regional = RegionalTrafficService(AdsbLolClient(settings, http), cache, settings, history)
     return Container(
         settings=settings,
         cache=cache,
@@ -89,7 +91,8 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         traffic=traffic,
         enrichment=enrichment,
         opensky=opensky,
-        regional=RegionalTrafficService(AdsbLolClient(settings, http), cache, settings, history),
+        regional=regional,
+        hubs=HubSampler(regional, cache, reference, settings, history),
     )
 
 

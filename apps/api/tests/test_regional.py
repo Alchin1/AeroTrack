@@ -164,3 +164,23 @@ def test_regional_positions_build_a_track(client: TestClient) -> None:
     assert (
         client.get("/api/v1/aircraft/abcdef/track").json()["points"] == []
     )  # ground traffic skipped
+
+
+@respx.mock
+def test_hub_sample_statistics_and_trend(client: TestClient) -> None:
+    respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE, GROUND))
+    )
+    sample = client.get("/api/v1/analytics/hubs").json()["sample"]
+    assert len(sample["hubs"]) == 8
+    assert sample["hubs"][0]["aircraft"] == 2
+    assert sample["summary"]["totals"]["tracked"] == 2  # deduplicated across hubs
+    assert sample["complete"] is True
+    # A second request within the interval reuses the sample.
+    again = client.get("/api/v1/analytics/hubs").json()["sample"]
+    assert again["sampled_at"] == sample["sampled_at"]
+    points = client.get(
+        "/api/v1/analytics/history", params={"hours": 1, "source": "adsb.lol-hubs"}
+    ).json()["points"]
+    assert len(points) == 1
+    assert points[0]["hubs"]["JFK"] == 2

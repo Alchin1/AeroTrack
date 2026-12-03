@@ -13,6 +13,7 @@ from app.core.config import Settings
 from app.providers.opensky import OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
+from app.services.hubs import HubSampler
 from app.services.reference import ReferenceData
 from app.services.regional import RegionalTrafficService
 from app.services.traffic import TrafficService
@@ -30,6 +31,7 @@ class Container:
     enrichment: EnrichmentService
     opensky: OpenSkyProvider
     regional: RegionalTrafficService
+    hubs: HubSampler
 
 
 def get_container(request: Request) -> Container:

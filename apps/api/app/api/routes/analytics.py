@@ -23,8 +23,9 @@ async def summary(container: Annotated[Container, Depends(get_container)]) -> di
 async def history(
     container: Annotated[Container, Depends(get_container)],
     hours: Annotated[int, Query(ge=1, le=24 * 30)] = 24,
+    source: Annotated[str | None, Query(pattern=r"^[a-z0-9.\-]{2,32}$")] = None,
 ) -> dict[str, Any]:
-    points = await container.history.trend(hours)
+    points = await container.history.trend(hours, source)
     return {
         "hours": hours,
         "points": points,
@@ -62,3 +63,17 @@ async def highlights(container: Annotated[Container, Depends(get_container)]) ->
     if "highlights" not in derived:
         derived["highlights"] = compute_highlights(snapshot, container.reference)
     return {"status": status, "highlights": derived["highlights"]}
+
+
+@router.get(
+    "/hubs",
+    summary="Live traffic sampled around major hubs",
+    description=(
+        "Statistics from live aircraft within 250 NM of eight major hubs, sampled every "
+        "`hub_sample_minutes` from adsb.lol (ODbL). Used where the global feed is "
+        "unavailable; figures describe those areas only, not global traffic."
+    ),
+)
+async def hubs(container: Annotated[Container, Depends(get_container)]) -> dict[str, Any]:
+    sample = await container.hubs.latest()
+    return {"sample": sample, "source_id": "adsb.lol-hubs"}

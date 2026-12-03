@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     adsblol_api_key: SecretStr | None = None
     adsblol_daily_budget: int = Field(default=450, ge=0)
     adsblol_cache_seconds: int = Field(default=60, ge=5)
+    # Minutes between hub traffic samples (8 regional requests each).
+    hub_sample_minutes: int = Field(default=90, ge=15)
     http_timeout_seconds: float = 20.0
     user_agent: str = "AeroTrack/1.0 (+https://github.com/Alchin1/AeroTrack)"
 

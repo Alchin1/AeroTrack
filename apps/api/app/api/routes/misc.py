@@ -183,4 +183,9 @@ async def trigger_ingest(
     if token is None or not hmac.compare_digest(supplied, token.get_secret_value()):
         raise AppError("Invalid ingestion token.", code="unauthorized", status_code=401)
     refreshed = await container.traffic.refresh()
-    return {"refreshed": refreshed, "feed": container.traffic.status().as_dict()}
+    sample = await container.hubs.latest() if container.regional.enabled else None
+    return {
+        "refreshed": refreshed,
+        "feed": container.traffic.status().as_dict(),
+        "hub_sample_at": sample["sampled_at"] if sample else None,
+    }

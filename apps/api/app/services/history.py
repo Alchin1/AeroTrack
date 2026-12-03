@@ -31,7 +31,9 @@ class HistoryStore:
         self._position_retention = position_retention_minutes * 60
         self._snapshot_retention = timedelta(days=snapshot_retention_days)
 
-    async def record(self, snapshot: TrafficSnapshot, stats: dict[str, Any]) -> None:
+    async def record(
+        self, snapshot: TrafficSnapshot, stats: dict[str, Any], *, positions: bool = True
+    ) -> None:
         started = time.perf_counter()
         totals = stats["totals"]
         async with self._sessions() as session, session.begin():
@@ -54,7 +56,7 @@ class HistoryStore:
                     stats=stats["compact"],
                 )
             )
-            if self._store_positions:
+            if self._store_positions and positions:
                 rows = [
                     {
                         "data_time": s.time_position or snapshot.data_time,
@@ -130,14 +132,13 @@ class HistoryStore:
             )
         return len(fresh)
 
-    async def trend(self, hours: int) -> list[dict[str, Any]]:
+    async def trend(self, hours: int, source: str | None = None) -> list[dict[str, Any]]:
         since = datetime.now(UTC) - timedelta(hours=hours)
+        query = select(TrafficSnapshotRecord).where(TrafficSnapshotRecord.captured_at >= since)
+        if source:
+            query = query.where(TrafficSnapshotRecord.source == source)
         async with self._sessions() as session:
-            result = await session.execute(
-                select(TrafficSnapshotRecord)
-                .where(TrafficSnapshotRecord.captured_at >= since)
-                .order_by(TrafficSnapshotRecord.captured_at)
-            )
+            result = await session.execute(query.order_by(TrafficSnapshotRecord.captured_at))
             records = result.scalars().all()
         return [
             {
@@ -150,6 +151,7 @@ class HistoryStore:
                 "regions": {item["region"]: item["count"] for item in r.stats.get("by_region", [])},
                 "avg_altitude_ft": r.stats.get("averages", {}).get("altitude_ft"),
                 "avg_speed_kt": r.stats.get("averages", {}).get("speed_kt"),
+                "hubs": {h["code"]: h["aircraft"] for h in r.stats.get("hubs", [])} or None,
             }
             for r in records
         ]
