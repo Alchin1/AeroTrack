@@ -5,6 +5,7 @@ import time
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import Response
 
 from app.cache.backend import get_json, set_json
 from app.core.container import Container, get_container
@@ -58,6 +59,20 @@ async def airports_in_bounds(
     limit: Annotated[int, Query(ge=1, le=3000)] = 1500,
 ) -> dict[str, Any]:
     return {"items": container.reference.airports_in_bbox(lamin, lomin, lamax, lomax, limit=limit)}
+
+
+@router.get(
+    "/map",
+    summary="Compact list of every airport for map rendering",
+    description="Columnar rows `[code, icao, iata, name, type, lat, lon]`, cacheable for a day.",
+)
+async def airports_for_map(container: Annotated[Container, Depends(get_container)]) -> Response:
+    body = container.reference.map_payload()
+    return Response(
+        body,
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"},
+    )
 
 
 @router.get("/{code}", summary="Airport details including runways")

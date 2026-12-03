@@ -153,6 +153,15 @@ def test_airport_directory(client: TestClient) -> None:
     assert client.get("/api/v1/airports/QQQQ").status_code == 404
 
 
+def test_airports_map_payload(client: TestClient) -> None:
+    response = client.get("/api/v1/airports/map")
+    assert response.status_code == 200
+    assert "max-age=86400" in response.headers["cache-control"]
+    body = response.json()
+    assert body["fields"][0] == "code"
+    assert any(row[0] == "LHR" for row in body["rows"])
+
+
 def test_airport_traffic_infers_activity(client: TestClient) -> None:
     body = client.get("/api/v1/airports/LHR/traffic", params={"radius_km": 30}).json()
     assert body["count"] == 1

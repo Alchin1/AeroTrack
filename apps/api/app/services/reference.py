@@ -83,6 +83,26 @@ class ReferenceData:
             result["runways"] = airport.get("runways", [])
         return result
 
+    @cached_property
+    def _map_payload(self) -> bytes:
+        rows = [
+            [
+                a.get("iata") or a.get("icao") or a["ident"],
+                a.get("icao"),
+                a.get("iata"),
+                a["name"],
+                a["type"],
+                a["lat"],
+                a["lon"],
+            ]
+            for a in self.airports
+        ]
+        fields = ["code", "icao", "iata", "name", "type", "lat", "lon"]
+        return json.dumps({"fields": fields, "rows": rows}, separators=(",", ":")).encode()
+
+    def map_payload(self) -> bytes:
+        return self._map_payload
+
     def get_airport(self, code: str) -> dict[str, Any] | None:
         return self._airport_index.get(code.strip().upper())
 
