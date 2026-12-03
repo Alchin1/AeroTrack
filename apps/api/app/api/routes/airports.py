@@ -254,7 +254,8 @@ def assess_coverage(
     elif regional > 0:
         level = "limited"
         message = (
-            f"Only {regional} aircraft are visible within 150 NM. Receiver coverage here is "
+            f"Only {regional} aircraft {'is' if regional == 1 else 'are'} visible within "
+            "150 NM. Receiver coverage here is "
             "limited, so some flights near this airport are probably not shown."
         )
     else:

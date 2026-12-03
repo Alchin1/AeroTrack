@@ -248,8 +248,9 @@ export function AirportTrafficSection({
               : "No tracked aircraft nearby"
           }
           description={
-            data.coverage?.message ??
-            `No aircraft were reported within ${formatDistance(radius, units.distance)} in the latest data.`
+            data.coverage && data.coverage.level !== "good"
+              ? "Volunteer ADS-B receivers are sparse around this airport, so aircraft may be flying here without appearing. Try a larger radius or another airport."
+              : `No aircraft were reported within ${formatDistance(radius, units.distance)} in the latest data.`
           }
         />
       ) : (
