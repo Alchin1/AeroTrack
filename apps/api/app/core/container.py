@@ -1,0 +1,34 @@
+"""Application service container, built once per process in the lifespan handler."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import httpx
+from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.cache.backend import CacheBackend
+from app.core.config import Settings
+from app.providers.opensky import OpenSkyProvider
+from app.services.enrichment import EnrichmentService
+from app.services.history import HistoryStore
+from app.services.reference import ReferenceData
+from app.services.traffic import TrafficService
+
+
+@dataclass
+class Container:
+    settings: Settings
+    cache: CacheBackend
+    http: httpx.AsyncClient
+    engine: AsyncEngine
+    reference: ReferenceData
+    history: HistoryStore
+    traffic: TrafficService
+    enrichment: EnrichmentService
+    opensky: OpenSkyProvider
+
+
+def get_container(request: Request) -> Container:
+    return request.app.state.container
