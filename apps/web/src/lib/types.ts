@@ -270,6 +270,9 @@ export interface PlatformStatus {
     position_history: boolean;
     position_retention_minutes: number;
     demo_mode: boolean;
+    regional_traffic?: boolean;
+    airport_schedules?: boolean;
+    airport_schedules_pending?: boolean;
   };
   server_time: number;
 }

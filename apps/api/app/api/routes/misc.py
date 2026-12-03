@@ -59,6 +59,8 @@ async def status(container: Annotated[Container, Depends(get_container)]) -> dic
             "demo_mode": settings.demo_mode,
             "regional_traffic": settings.adsblol_enabled,
             "airport_schedules": settings.airlabs_api_key is not None and settings.airlabs_public,
+            "airport_schedules_pending": settings.airlabs_api_key is not None
+            and not settings.airlabs_public,
         },
         "server_time": time.time(),
     }
