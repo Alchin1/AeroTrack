@@ -46,7 +46,7 @@ export function SiteFooter() {
               target="_blank"
             >
               The OpenSky Network
-            </a>
+            </a>{" "}
             and{" "}
             <a
               className="underline hover:text-muted"
