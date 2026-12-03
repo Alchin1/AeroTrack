@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { LogOut, Menu, Monitor, Moon, Settings, Sun, User, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { useAuth } from "@/components/providers/auth-provider";
 import { buttonClasses } from "@/components/ui/primitives";
@@ -120,8 +120,23 @@ function AccountMenu() {
   );
 }
 
+/**
+ * The pathname is request-time data, so the header renders inside a Suspense
+ * boundary; the fallback is the same header without active-link state.
+ */
 export function SiteHeader() {
-  const pathname = usePathname();
+  return (
+    <Suspense fallback={<HeaderView pathname={null} />}>
+      <PathAwareHeader />
+    </Suspense>
+  );
+}
+
+function PathAwareHeader() {
+  return <HeaderView pathname={usePathname()} />;
+}
+
+function HeaderView({ pathname }: { pathname: string | null }) {
   // The menu belongs to the page it was opened on, so navigating closes it.
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const mobileOpen = menuPath === pathname;
@@ -147,7 +162,8 @@ export function SiteHeader() {
         <nav aria-label="Main" className="hidden lg:block">
           <ul className="flex items-center gap-1">
             {NAV_ITEMS.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active =
+                pathname !== null && (pathname === item.href || pathname.startsWith(`${item.href}/`));
               return (
                 <li key={item.href}>
                   <Link
