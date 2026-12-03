@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     redis_url: str | None = None
 
     # Aviation data providers
+    # Disable where OpenSky is unreachable (it blocks cloud-hosting networks), so the
+    # server reports the feed as unavailable immediately instead of timing out.
+    opensky_enabled: bool = True
     opensky_base_url: str = "https://opensky-network.org/api"
     opensky_token_url: str = (
         "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"

@@ -29,7 +29,7 @@ from app.db.session import create_engine, create_session_factory, init_models
 from app.providers.adsblol import AdsbLolClient
 from app.providers.demo import DemoProvider
 from app.providers.enrichment import EnrichmentClient
-from app.providers.opensky import OpenSkyProvider
+from app.providers.opensky import DisabledGlobalProvider, OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
 from app.services.hubs import HubSampler
@@ -70,7 +70,12 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         snapshot_retention_days=settings.snapshot_retention_days,
     )
     opensky = OpenSkyProvider(settings, http)
-    provider = DemoProvider() if settings.demo_mode else opensky
+    if settings.demo_mode:
+        provider = DemoProvider()
+    elif settings.opensky_enabled:
+        provider = opensky
+    else:
+        provider = DisabledGlobalProvider()
     traffic = TrafficService(
         provider,
         cache,

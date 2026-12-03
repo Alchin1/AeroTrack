@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query
 
 from app.core.container import Container, get_container
+from app.providers.models import AircraftState
 from app.services.analytics import compute_heatmap, compute_highlights
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
@@ -79,3 +80,29 @@ async def hubs(container: Annotated[Container, Depends(get_container)]) -> dict[
     if sample is not None:
         sample = {k: v for k, v in sample.items() if k != "rows"}
     return {"sample": sample, "source_id": "adsb.lol-hubs"}
+
+
+@router.get(
+    "/hubs/positions",
+    summary="Aircraft positions from the latest hub sample",
+    description="Compact `[longitude, latitude, altitude_ft, on_ground]` rows for overview maps.",
+)
+async def hub_positions(container: Annotated[Container, Depends(get_container)]) -> dict[str, Any]:
+    sample = await container.hubs.latest()
+    if not sample or not sample.get("rows"):
+        return {"data_time": None, "positions": []}
+    states = [AircraftState.from_row(row) for row in sample["rows"]]
+    return {
+        "data_time": sample["data_time"],
+        "hubs": len([h for h in sample["hubs"] if h.get("aircraft") is not None]),
+        "positions": [
+            [
+                round(s.longitude, 3),  # type: ignore[arg-type]
+                round(s.latitude, 3),  # type: ignore[arg-type]
+                round(s.altitude * 3.28084) if s.altitude is not None else None,
+                s.on_ground,
+            ]
+            for s in states
+            if s.has_position
+        ],
+    }

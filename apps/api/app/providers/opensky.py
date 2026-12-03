@@ -130,6 +130,20 @@ class OpenSkyProvider:
         return data if isinstance(data, list) else []
 
 
+class DisabledGlobalProvider:
+    """Stands in for OpenSky when the global feed is disabled on a deployment."""
+
+    name = "opensky"
+    attribution = OpenSkyProvider.attribution
+    message = (
+        "The worldwide feed is not available on this deployment: OpenSky blocks "
+        "requests from cloud-hosting networks."
+    )
+
+    async def fetch_states(self) -> TrafficSnapshot:
+        raise ProviderError(self.message, retry_after=3600)
+
+
 def _num(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None

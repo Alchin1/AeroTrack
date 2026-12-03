@@ -234,3 +234,23 @@ async def test_transient_timeout_is_retried_once(regional_settings: Settings) ->
     result = await regional(regional_settings).area(51.5, -0.4, 250)
     assert route.call_count == 2
     assert result["status"]["state"] == "live"
+
+
+@respx.mock
+def test_hub_positions_for_overview_maps(client: TestClient) -> None:
+    respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE, GROUND))
+    )
+    body = client.get("/api/v1/analytics/hubs/positions").json()
+    assert body["hubs"] == 8
+    assert sorted(p[3] for p in body["positions"]) == [False, True]
+    assert [-0.4, 51.5, 35000, False] in body["positions"]
+
+
+async def test_disabled_global_provider_reports_reason_immediately() -> None:
+    from app.providers.opensky import DisabledGlobalProvider, ProviderError
+
+    with pytest.raises(ProviderError) as info:
+        await DisabledGlobalProvider().fetch_states()
+    assert "cloud-hosting" in str(info.value)
+    assert info.value.retry_after == 3600
