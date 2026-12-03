@@ -1,8 +1,8 @@
 "use client";
 
 import type { Session, User } from "@supabase/supabase-js";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { hydratePreferences, mergePreferences, type Preferences } from "@/lib/preferences";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { hydratePreferences, mergePreferences, usePreferences, type Preferences } from "@/lib/preferences";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 interface AuthContextValue {
@@ -75,9 +75,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loading, session, signOut],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {userId && <PreferencesSync userId={userId} />}
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {
   return useContext(AuthContext);
+}
+
+/** Persists preference changes to the signed-in user's profile (debounced). */
+function PreferencesSync({ userId }: { userId: string }) {
+  const preferences = usePreferences();
+  const firstRun = useRef(true);
+  useEffect(() => {
+    // Skip the initial value; it was just loaded from (or defaults before) the account.
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      getSupabase()
+        ?.from("profiles")
+        .upsert({ id: userId, preferences })
+        .then(() => undefined);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [preferences, userId]);
+  return null;
 }
