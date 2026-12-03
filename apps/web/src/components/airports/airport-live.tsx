@@ -373,7 +373,7 @@ export function AirportFlightsSection({
           }
           description={
             schedulesPending
-              ? "A schedule source is connected, but schedules are not shown publicly until the provider confirms that its free plan permits public display. No estimated list is shown in the meantime. Live traffic above is still available."
+              ? "A schedule source is configured, but schedules are not shown publicly until the provider confirms that its free plan permits public display. No estimated list is shown in the meantime. Live traffic above is still available."
               : "Scheduled flights and their status need an AirLabs API key, and recorded arrivals and departures need OpenSky credentials. Neither is configured on this deployment, so no flight list is shown rather than an estimated one. Live traffic above is still available."
           }
         />
