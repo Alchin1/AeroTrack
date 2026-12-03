@@ -12,6 +12,7 @@ export function PlaybackBar({
   onExit,
   loading,
   retentionMinutes,
+  mode = "snapshots",
 }: {
   times: number[];
   index: number;
@@ -19,6 +20,7 @@ export function PlaybackBar({
   onExit: () => void;
   loading: boolean;
   retentionMinutes: number;
+  mode?: "snapshots" | "regional";
 }) {
   const [playRequested, setPlaying] = useState(false);
   // Playback stops by itself on the last recorded snapshot.
@@ -34,8 +36,9 @@ export function PlaybackBar({
     return (
       <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-border bg-surface/95 px-4 py-3 text-[13px] shadow-panel">
         <span className="text-muted">
-          No recorded snapshots are available yet. Playback covers the last {retentionMinutes} minutes
-          collected by this server.
+          {mode === "regional"
+            ? `No positions were recorded in this area during the last ${retentionMinutes} minutes. On this server, playback covers areas viewed on the live map recently — zoom into a busy region, wait a few minutes, then try again.`
+            : `No recorded snapshots are available yet. Playback covers the last ${retentionMinutes} minutes collected by this server.`}
         </span>
         <Button size="sm" variant="secondary" onClick={onExit}>
           Close
@@ -56,7 +59,9 @@ export function PlaybackBar({
       </Button>
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center justify-between text-[12px]">
-          <span className="font-medium text-cyan">Playback · recorded traffic</span>
+          <span className="font-medium text-cyan">
+            Playback · {mode === "regional" ? "recorded regional traffic" : "recorded traffic"}
+          </span>
           <span className="tabular flex items-center gap-1.5 text-fg">
             {loading && <Loader2 className="size-3 animate-spin text-subtle" aria-hidden />}
             {formatUtcTime(times[index])}

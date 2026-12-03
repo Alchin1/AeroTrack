@@ -97,6 +97,10 @@ export default function MapExplorer() {
   const [timeline, setTimeline] = useState<number[]>([]);
   const [retention, setRetention] = useState(120);
   const [frameIndex, setFrameIndex] = useState(0);
+  const [playbackMode, setPlaybackMode] = useState<{ mode: "snapshots" | "regional"; window: number }>({
+    mode: "snapshots",
+    window: 930,
+  });
   const [frame, setFrame] = useState<Aircraft[]>([]);
   const [loadedFrameAt, setLoadedFrameAt] = useState<number | null>(null);
   const frameLoading = playback && timeline.length > 0 && timeline[frameIndex] !== loadedFrameAt;
@@ -250,11 +254,28 @@ export default function MapExplorer() {
     setPlayback(true);
     setFollowing(false);
     try {
-      const [{ times, retention_minutes }, status] = await Promise.all([
-        apiGet<{ times: number[]; retention_minutes: number }>("/api/v1/history/timeline"),
+      // Regional recordings only cover areas that were viewed, so ask for this view.
+      const bounds = mapRef.current?.getBounds();
+      const bbox = bounds
+        ? {
+            lamin: Math.max(-90, bounds.south).toFixed(3),
+            lamax: Math.min(90, bounds.north).toFixed(3),
+            lomin: Math.max(-180, bounds.west).toFixed(3),
+            lomax: Math.min(180, bounds.east).toFixed(3),
+          }
+        : undefined;
+      const [timeline, status] = await Promise.all([
+        apiGet<{
+          times: number[];
+          retention_minutes: number;
+          mode: "snapshots" | "regional";
+          window_seconds: number;
+        }>("/api/v1/history/timeline", bbox),
         apiGet<PlatformStatus>("/api/v1/status"),
       ]);
-      setRetention(status.capabilities.position_retention_minutes ?? retention_minutes);
+      setRetention(status.capabilities.position_retention_minutes ?? timeline.retention_minutes);
+      setPlaybackMode({ mode: timeline.mode, window: timeline.window_seconds });
+      const times = timeline.times;
       setTimeline(times);
       setFrameIndex(Math.max(0, times.length - 1));
     } catch {
@@ -273,7 +294,11 @@ export default function MapExplorer() {
     if (!playback || timeline.length === 0) return;
     const at = timeline[frameIndex];
     const controller = new AbortController();
-    apiGet<PlaybackFrame>("/api/v1/history/frame", { at: at + 1 }, { signal: controller.signal })
+    apiGet<PlaybackFrame>(
+      "/api/v1/history/frame",
+      { at: at + 1, window: playbackMode.window },
+      { signal: controller.signal },
+    )
       .then((data) =>
         setFrame(
           data.items.map((item) => ({
@@ -299,7 +324,7 @@ export default function MapExplorer() {
       .catch(() => undefined)
       .finally(() => !controller.signal.aborted && setLoadedFrameAt(at));
     return () => controller.abort();
-  }, [playback, timeline, frameIndex]);
+  }, [playback, timeline, frameIndex, playbackMode.window]);
 
   // ------------------------------------------------------------ fullscreen
   useEffect(() => {
@@ -582,6 +607,7 @@ export default function MapExplorer() {
             onExit={exitPlayback}
             loading={frameLoading}
             retentionMinutes={retention}
+            mode={playbackMode.mode}
           />
         )}
       </div>
