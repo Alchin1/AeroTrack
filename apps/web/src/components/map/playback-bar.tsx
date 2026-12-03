@@ -82,7 +82,9 @@ export function PlaybackBar({
         />
         <div className="tabular flex justify-between text-[10px] text-subtle">
           <span>{formatUtcTime(times[0])}</span>
-          <span>{times.length} snapshots</span>
+          <span>
+            {times.length} {mode === "regional" ? "time steps" : "snapshots"}
+          </span>
           <span>{formatUtcTime(times[times.length - 1])}</span>
         </div>
       </div>
