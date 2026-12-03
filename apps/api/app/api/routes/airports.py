@@ -269,13 +269,20 @@ async def airport_live_flights(
         if not codes or icao not in codes:
             continue
         position = codes.index(icao)
-        if position not in (0, len(codes) - 1):
-            continue  # intermediate stop: direction cannot be inferred reliably
-        direction = "inbound" if position == len(codes) - 1 else "outbound"
         to_airport = bearing_deg(s.latitude, s.longitude, lat, lon)  # type: ignore[arg-type]
         heading_diff = (
             abs((s.true_track - to_airport + 180) % 360 - 180) if s.true_track is not None else None
         )
+        circular = codes[0] == codes[-1] == icao
+        if circular:
+            # Round trips (e.g. IST-MEX-CUN-IST): the heading tells which leg is flown.
+            if heading_diff is None:
+                continue
+            direction = "inbound" if heading_diff < 90 else "outbound"
+        elif position in (0, len(codes) - 1):
+            direction = "inbound" if position == len(codes) - 1 else "outbound"
+        else:
+            continue  # intermediate stop: direction cannot be inferred reliably
         plausible = (
             s.on_ground
             or distance < 25
@@ -285,7 +292,10 @@ async def airport_live_flights(
         if not plausible:
             excluded += 1
             continue
-        other_code = codes[0] if direction == "inbound" else codes[-1]
+        if circular:
+            other_code = codes[-2] if direction == "inbound" else codes[1]
+        else:
+            other_code = codes[0] if direction == "inbound" else codes[-1]
         other = container.reference.get_airport(other_code)
         airline = container.reference.get_airline(s.airline_designator)
         entry = {
