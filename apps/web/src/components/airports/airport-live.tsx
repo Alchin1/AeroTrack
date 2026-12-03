@@ -16,6 +16,7 @@ import type { AirportFlights, AirportTraffic, AirportWeather, TrafficActivity } 
 import {
   formatAltitude,
   formatDistance,
+  formatNumber,
   formatSpeed,
   formatTemperature,
   formatUtcDateTime,
@@ -199,12 +200,34 @@ export function AirportTrafficSection({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <FeedStatusBadge status={data?.status ?? null} error={error} />
+        {data?.coverage && data.coverage.level !== "unavailable" && (
+          <Badge tone={data.coverage.level === "good" ? "success" : "warning"}>
+            Coverage{" "}
+            {data.coverage.level === "good" ? "good" : data.coverage.level === "limited" ? "limited" : "none"}
+          </Badge>
+        )}
         {(["approaching", "departing", "on_ground", "nearby"] as const).map((activity) => (
           <Badge key={activity} tone={ACTIVITY[activity].tone}>
             {ACTIVITY[activity].label} {counts[activity] ?? 0}
           </Badge>
         ))}
       </div>
+      {data?.coverage && (
+        <p
+          className={clsx(
+            "rounded-md border px-3 py-2 text-[12.5px]",
+            data.coverage.level === "good"
+              ? "border-border bg-surface text-muted"
+              : "border-warning/40 bg-warning/10 text-fg",
+          )}
+        >
+          <span className="font-medium">
+            {formatNumber(data.count)} aircraft within {formatDistance(radius, units.distance)} of the airport
+            · {formatNumber(data.coverage.regional_aircraft)} within {data.coverage.radius_nm} NM (regional).
+          </span>{" "}
+          {data.coverage.message}
+        </p>
+      )}
       {error && !data ? (
         <ErrorState
           title="Live traffic unavailable"
@@ -219,8 +242,15 @@ export function AirportTrafficSection({
         <Skeleton className="h-48 w-full" />
       ) : data && data.items.length === 0 ? (
         <EmptyState
-          title="No tracked aircraft nearby"
-          description={`No aircraft were reported within ${formatDistance(radius, units.distance)} in the latest snapshot.`}
+          title={
+            data.coverage && data.coverage.level !== "good"
+              ? "No aircraft visible — likely a coverage gap"
+              : "No tracked aircraft nearby"
+          }
+          description={
+            data.coverage?.message ??
+            `No aircraft were reported within ${formatDistance(radius, units.distance)} in the latest data.`
+          }
         />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">

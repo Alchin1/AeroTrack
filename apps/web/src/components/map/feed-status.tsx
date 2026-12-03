@@ -68,7 +68,7 @@ export function RegionalStatusBadge({
   const detail = !active
     ? "Zoom in to load live aircraft"
     : state === "live"
-      ? `Regional · updated ${status?.data_time && now ? formatAge(status.data_time, now) : "recently"}`
+      ? `Regional · updated ${status?.data_time && now ? formatAge(status.data_time, now) : "recently"}${count < 15 ? " · limited receiver coverage here" : ""}`
       : state === "stale"
         ? `Showing cached data · ${status?.last_error ?? "provider limit"}`
         : state === "unavailable"

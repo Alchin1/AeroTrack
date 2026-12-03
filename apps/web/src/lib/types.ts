@@ -221,6 +221,14 @@ export interface AirportTraffic {
   status: FeedStatus;
   count: number;
   items: (Aircraft & { distance_km: number; activity: TrafficActivity; phase: FlightPhase })[];
+  coverage?: CoverageAssessment;
+}
+
+export interface CoverageAssessment {
+  level: "good" | "limited" | "none" | "unavailable";
+  regional_aircraft: number;
+  radius_nm: number;
+  message: string;
 }
 
 export interface AirportFlight {
