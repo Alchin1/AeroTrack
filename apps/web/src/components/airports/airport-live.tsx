@@ -477,6 +477,8 @@ interface ScheduleRow {
   status: string | null;
   dep_delayed: number | null;
   arr_delayed: number | null;
+  cs_flight_iata?: string | null;
+  codeshares?: string[];
 }
 
 interface ScheduleResponse {
@@ -628,9 +630,16 @@ export function AirportSchedules({ code }: { code: string }) {
                   >
                     <td className="px-4 py-2.5">
                       <span className="font-medium text-fg">{f.flight_iata ?? f.flight_icao ?? "—"}</span>
-                      {f.airline_iata && (
+                      {f.cs_flight_iata ? (
+                        <span className="block text-[11px] text-subtle">Operated as {f.cs_flight_iata}</span>
+                      ) : f.codeshares && f.codeshares.length > 0 ? (
+                        <span className="block text-[11px] text-subtle" title={f.codeshares.join(", ")}>
+                          Also sold as {f.codeshares.slice(0, 3).join(", ")}
+                          {f.codeshares.length > 3 ? ` +${f.codeshares.length - 3}` : ""}
+                        </span>
+                      ) : f.airline_iata ? (
                         <span className="block text-[11px] text-subtle">Airline {f.airline_iata}</span>
-                      )}
+                      ) : null}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-muted">
                       {other ? (
