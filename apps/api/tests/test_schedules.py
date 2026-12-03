@@ -172,3 +172,17 @@ def test_public_schedule_when_enabled(settings, provider) -> None:
         assert body["direction"] == "departures"
         assert body["flights"][0]["arr_iata"] == "IST"
         assert body["fetched_at"] and body["source_url"] == "https://airlabs.co"
+
+
+def test_key_cleaning_and_shape_reveal_nothing_secret() -> None:
+    from app.providers.airlabs import clean_key, key_shape
+
+    assert clean_key('  "abc-123"\n') == "abc-123"
+    shape = key_shape(' "abc-123" ')
+    assert shape == {
+        "length": 7,
+        "had_surrounding_whitespace": True,
+        "had_quotes": True,
+        "contains_inner_whitespace": False,
+    }
+    assert "abc" not in str(shape)

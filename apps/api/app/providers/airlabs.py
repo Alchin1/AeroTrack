@@ -54,6 +54,22 @@ def normalize_schedule(raw: dict[str, Any]) -> dict[str, Any]:
     return {field: raw.get(field) if raw.get(field) not in ("", []) else None for field in _FIELDS}
 
 
+def clean_key(raw: str) -> str:
+    """Remove whitespace and wrapping quotes that often sneak in when pasting keys."""
+    return raw.strip().strip("\"'").strip()
+
+
+def key_shape(raw: str) -> dict[str, Any]:
+    """Non-secret facts about a configured key, for diagnosing configuration problems."""
+    cleaned = clean_key(raw)
+    return {
+        "length": len(cleaned),
+        "had_surrounding_whitespace": raw != raw.strip(),
+        "had_quotes": raw.strip() != raw.strip().strip("\"'"),
+        "contains_inner_whitespace": any(c.isspace() for c in cleaned),
+    }
+
+
 class AirLabsClient:
     name = "AirLabs"
     attribution = "AirLabs, https://airlabs.co"
@@ -73,7 +89,7 @@ class AirLabsClient:
         if key is None:
             raise ProviderError("AirLabs is not configured")
         prefix = "dep" if direction == "departures" else "arr"
-        params: dict[str, Any] = {"api_key": key.get_secret_value(), "limit": 50}
+        params: dict[str, Any] = {"api_key": clean_key(key.get_secret_value()), "limit": 50}
         if iata:
             params[f"{prefix}_iata"] = iata
         elif icao:

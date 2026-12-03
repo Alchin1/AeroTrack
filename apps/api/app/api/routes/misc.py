@@ -11,9 +11,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, Path, Query
 from fastapi.responses import JSONResponse
 
+from app.cache.backend import get_json
 from app.core.container import Container, get_container
 from app.core.errors import AppError, NotFoundError
 from app.db.session import check_database
+from app.providers.airlabs import key_shape
 from app.services.live import live_states
 
 health_router = APIRouter(tags=["health"])
@@ -245,11 +247,25 @@ async def internal_schedule_usage(
     authorization: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
     _require_token(container, authorization)
+    key = container.settings.airlabs_api_key
     return {
         "configured": container.schedules.configured,
         "public": container.settings.airlabs_public,
+        "key_shape": key_shape(key.get_secret_value()) if key else None,
+        "paused": await get_json(container.cache, "airlabs:paused_until"),
         **await container.schedules.usage(),
     }
+
+
+@internal_router.post("/schedule-resume")
+async def internal_schedule_resume(
+    container: Annotated[Container, Depends(get_container)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Clear a schedule pause after fixing configuration (e.g. a corrected API key)."""
+    _require_token(container, authorization)
+    await container.cache.delete("airlabs:paused_until")
+    return {"resumed": True}
 
 
 @internal_router.post("/ingest")
