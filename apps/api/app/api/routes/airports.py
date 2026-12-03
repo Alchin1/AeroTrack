@@ -223,6 +223,105 @@ async def schedule_response(
     }
 
 
+MAX_ROUTE_FILES = 30
+
+
+@router.get(
+    "/{code}/live-flights",
+    summary="Tracked flights arriving at or departing from an airport",
+    description=(
+        "Airborne aircraft within ~250 NM whose filed route (Virtual Radar Server standing "
+        "data, CC0) ends at (`inbound`) or starts from (`outbound`) this airport. Entries "
+        "whose position and heading contradict the route (e.g. a re-used callsign) are "
+        "excluded and counted. This is live tracked traffic, not a complete schedule."
+    ),
+)
+async def airport_live_flights(
+    code: AirportCode, container: Annotated[Container, Depends(get_container)]
+) -> dict[str, Any]:
+    airport = _airport_or_404(container, code)
+    icao = airport.get("icao")
+    lat, lon = airport["lat"], airport["lon"]
+    snapshot = await container.traffic.current()
+    status = container.traffic.status().as_dict()
+    states = snapshot.states if snapshot else []
+    if not states and container.regional.enabled:
+        regional = await container.regional.area(lat, lon, 250)
+        states = [AircraftState.from_row(row) for row in regional["aircraft"]]
+        status = regional["status"]
+
+    candidates = []
+    for s in states:
+        if not s.has_position or s.airline_designator is None:
+            continue
+        distance = haversine_km(lat, lon, s.latitude, s.longitude)  # type: ignore[arg-type]
+        if distance <= 463:
+            candidates.append((distance, s))
+    candidates.sort(key=lambda item: item[0])
+
+    allowed = {d for _, st in candidates for d in [st.airline_designator]}
+    allowed = set(sorted(allowed)[:MAX_ROUTE_FILES])
+    inbound, outbound, excluded = [], [], 0
+    for distance, s in candidates:
+        if not icao or s.airline_designator not in allowed:
+            continue
+        codes = await container.routes.lookup(s.callsign)
+        if not codes or icao not in codes:
+            continue
+        position = codes.index(icao)
+        if position not in (0, len(codes) - 1):
+            continue  # intermediate stop: direction cannot be inferred reliably
+        direction = "inbound" if position == len(codes) - 1 else "outbound"
+        to_airport = bearing_deg(s.latitude, s.longitude, lat, lon)  # type: ignore[arg-type]
+        heading_diff = (
+            abs((s.true_track - to_airport + 180) % 360 - 180) if s.true_track is not None else None
+        )
+        plausible = (
+            s.on_ground
+            or distance < 25
+            or heading_diff is None
+            or (heading_diff < 90 if direction == "inbound" else heading_diff > 90)
+        )
+        if not plausible:
+            excluded += 1
+            continue
+        other_code = codes[0] if direction == "inbound" else codes[-1]
+        other = container.reference.get_airport(other_code)
+        airline = container.reference.get_airline(s.airline_designator)
+        entry = {
+            **s.to_dict(),
+            "distance_km": round(distance, 1),
+            "phase": flight_phase(s),
+            "airline": airline["name"] if airline else None,
+            "route": codes,
+            "other_airport": {
+                "icao": other_code,
+                "code": (other.get("iata") or other.get("icao")) if other else other_code,
+                "name": other.get("name") if other else None,
+                "municipality": other.get("municipality") if other else None,
+            },
+        }
+        (inbound if direction == "inbound" else outbound).append(entry)
+
+    regional_count = sum(1 for d, _ in candidates if d <= COVERAGE_RADIUS_KM)
+    return {
+        "airport": container.reference.public_airport(airport),
+        "status": status,
+        "inbound": inbound,
+        "outbound": outbound,
+        "excluded_implausible": excluded,
+        "airline_aircraft_considered": len(candidates),
+        "coverage": assess_coverage(
+            nearby=len(inbound) + len(outbound),
+            regional=regional_count,
+            available=status.get("state") in ("live", "stale", "demo"),
+            scheduled=bool(airport.get("scheduled_service")),
+        ),
+        "route_source": container.routes.attribution,
+        "position_source": status.get("source"),
+    }
+
+
 COVERAGE_RADIUS_KM = 278  # 150 NM
 
 
