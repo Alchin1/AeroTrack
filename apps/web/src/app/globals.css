@@ -29,6 +29,10 @@
   --ring: rgb(61 139 253 / 0.55);
   --shadow: 0 12px 32px -12px rgb(0 0 0 / 0.6);
   --map-bg: #0a0f18;
+  /* Chart series (validated: dataviz palette slots 1-2, dark steps) */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --grid: #1c2638;
 }
 
 [data-theme="light"] {
@@ -54,6 +58,9 @@
   --ring: rgb(31 111 229 / 0.45);
   --shadow: 0 12px 28px -14px rgb(15 30 60 / 0.25);
   --map-bg: #e9eef5;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --grid: #e6eaf0;
 }
 
 @theme inline {
