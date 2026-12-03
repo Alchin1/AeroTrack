@@ -106,10 +106,20 @@ class AdsbLolClient:
         if key:
             headers["x-api-key"] = key.get_secret_value()
         url = f"{self._settings.adsblol_base_url}/v2/point/{lat:.4f}/{lon:.4f}/{int(radius_nm)}"
-        try:
-            response = await self._client.get(url, headers=headers)
-        except httpx.HTTPError as exc:
-            raise ProviderError(f"adsb.lol request failed: {exc.__class__.__name__}") from exc
+        response = None
+        for attempt in range(2):
+            try:
+                response = await self._client.get(url, headers=headers, timeout=10.0)
+                break
+            except httpx.TimeoutException as exc:
+                # One quick retry: occasional connection timeouts are transient.
+                if attempt == 1:
+                    raise ProviderError(
+                        f"adsb.lol request failed: {exc.__class__.__name__}"
+                    ) from exc
+            except httpx.HTTPError as exc:
+                raise ProviderError(f"adsb.lol request failed: {exc.__class__.__name__}") from exc
+        assert response is not None
         if response.status_code == 429:
             retry = response.headers.get("Retry-After")
             raise ProviderError(

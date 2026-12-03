@@ -224,3 +224,13 @@ def test_hosted_mode_fallbacks_without_global_feed(client: TestClient, provider)
         "/api/v1/history/timeline", params={"lamin": -40, "lomin": 100, "lamax": -30, "lomax": 120}
     ).json()
     assert elsewhere["times"] == []
+
+
+@respx.mock
+async def test_transient_timeout_is_retried_once(regional_settings: Settings) -> None:
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        side_effect=[httpx.ConnectTimeout("slow"), httpx.Response(200, json=payload(AIRBORNE))]
+    )
+    result = await regional(regional_settings).area(51.5, -0.4, 250)
+    assert route.call_count == 2
+    assert result["status"]["state"] == "live"

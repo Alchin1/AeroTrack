@@ -25,7 +25,7 @@ from app.services.regional import RegionalTrafficService
 logger = logging.getLogger("aerotrack.hubs")
 
 SOURCE = SAMPLE_SOURCE
-LATEST_KEY = "hubs:latest:v1"
+LATEST_KEY = "hubs:latest:v2"
 
 # (name, airport code, latitude, longitude)
 HUBS: tuple[tuple[str, str, float, float], ...] = (
