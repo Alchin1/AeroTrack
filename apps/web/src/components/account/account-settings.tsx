@@ -150,13 +150,17 @@ function ProfileSection({ userId }: { userId: string }) {
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [message, setMessage] = useState<string | null>(null);
 
+  // Inputs stay disabled until the stored profile has loaded, so a late response
+  // can never overwrite what the user typed.
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     getProfile(userId)
       .then((profile) => {
         setDisplayName(profile?.display_name ?? "");
         setHomeAirport(profile?.home_airport ?? "");
       })
-      .catch((e: Error) => setMessage(e.message));
+      .catch((e: Error) => setMessage(e.message))
+      .finally(() => setLoaded(true));
   }, [userId]);
 
   async function onSubmit(event: React.FormEvent) {
@@ -185,6 +189,7 @@ function ProfileSection({ userId }: { userId: string }) {
           <Field label="Display name" htmlFor="displayName" error={errors.displayName}>
             <Input
               id="displayName"
+              disabled={!loaded}
               value={displayName}
               maxLength={80}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -198,6 +203,7 @@ function ProfileSection({ userId }: { userId: string }) {
           >
             <Input
               id="homeAirport"
+              disabled={!loaded}
               value={homeAirport}
               maxLength={4}
               onChange={(e) => setHomeAirport(e.target.value.toUpperCase())}
@@ -210,7 +216,7 @@ function ProfileSection({ userId }: { userId: string }) {
           </p>
         )}
         <div className="flex items-center gap-3">
-          <Button type="submit" size="sm" disabled={status === "saving"}>
+          <Button type="submit" size="sm" disabled={status === "saving" || !loaded}>
             {status === "saving" && <Loader2 className="size-3.5 animate-spin" aria-hidden />} Save profile
           </Button>
           <Saved show={status === "saved"} />
