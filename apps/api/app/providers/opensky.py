@@ -82,7 +82,9 @@ class OpenSkyProvider:
                 f"{self._settings.opensky_base_url}{path}", params=params, headers=headers
             )
         except httpx.HTTPError as exc:
-            raise ProviderError(f"OpenSky request failed: {exc.__class__.__name__}") from exc
+            detail = str(exc)[:160] or "no detail"
+            name = exc.__class__.__name__
+            raise ProviderError(f"OpenSky request failed: {name} ({detail})") from exc
 
         remaining = response.headers.get("X-Rate-Limit-Remaining")
         if remaining and remaining.isdigit():
