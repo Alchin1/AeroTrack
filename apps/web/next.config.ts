@@ -7,7 +7,33 @@ import type { NextConfig } from "next";
  */
 const apiOrigin = (process.env.AEROTRACK_API_ORIGIN ?? "http://localhost:8000").replace(/\/$/, "");
 
+/**
+ * Content Security Policy listing exactly the third-party origins AeroTrack uses:
+ * basemap tiles, glyphs and sprites (CARTO, EOX), aircraft photos (Planespotters,
+ * airport-data.com) and Supabase. Inline scripts/styles remain allowed for the
+ * theme bootstrap and framework-injected styles. Production only, so development
+ * tooling (which needs eval) keeps working.
+ */
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.cartocdn.com https://tiles.maps.eox.at https://*.plnspttrs.net https://*.airport-data.com https://airport-data.com",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.cartocdn.com https://tiles.maps.eox.at https://*.supabase.co wss://*.supabase.co",
+  "worker-src 'self' blob:",
+  "child-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
 const securityHeaders = [
+  ...(process.env.NODE_ENV === "production"
+    ? [{ key: "Content-Security-Policy", value: contentSecurityPolicy }]
+    : []),
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
