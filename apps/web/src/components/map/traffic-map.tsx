@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { resolveTheme, usePreferences } from "@/lib/preferences";
+import { getPreferences, resolveTheme } from "@/lib/preferences";
 import type { Aircraft } from "@/lib/types";
 import { aircraftFeatures, installOverlays, LAYERS, setSourceData, SOURCES } from "./map-layers";
 import { MAP_STYLES } from "./map-styles";
@@ -36,11 +36,11 @@ export default function TrafficMap({
   const aircraftRef = useRef(aircraft);
   const trailRef = useRef(trail);
   const router = useRouter();
-  const { theme } = usePreferences();
-  const dark = resolveTheme(theme) === "dark";
 
   useEffect(() => {
     if (!ref.current) return;
+    // Read the stored preference now; the first render uses the server default.
+    const dark = resolveTheme(getPreferences().theme) === "dark";
     const map = new maplibregl.Map({
       container: ref.current,
       style: MAP_STYLES[dark ? "dark" : "light"].style,

@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { MAP_STYLES } from "@/components/map/map-styles";
 import { useTrafficFeed } from "@/hooks/use-traffic-feed";
 import { altitudeOf, ALTITUDE_COLOR_STOPS } from "@/lib/aircraft";
-import { resolveTheme, usePreferences } from "@/lib/preferences";
+import { getPreferences, resolveTheme } from "@/lib/preferences";
 import type { Aircraft } from "@/lib/types";
 import { M_TO_FT } from "@/lib/units";
 import { FeedStatusBadge } from "../map/feed-status";
@@ -23,11 +23,11 @@ export default function MapPreview() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const feed = useTrafficFeed();
   const aircraftRef = useRef(feed.aircraft);
-  const { theme } = usePreferences();
-  const dark = resolveTheme(theme) === "dark";
 
   useEffect(() => {
     if (!ref.current) return;
+    // Read the stored preference now; the first render uses the server default.
+    const dark = resolveTheme(getPreferences().theme) === "dark";
     const map = new maplibregl.Map({
       container: ref.current,
       style: MAP_STYLES[dark ? "dark" : "light"].style,
@@ -73,8 +73,6 @@ export default function MapPreview() {
       map.remove();
       mapRef.current = null;
     };
-    // The basemap is chosen once per mount; theme changes remount via key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
