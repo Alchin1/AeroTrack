@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # Upstream requests allowed per 20-second window across all instances; the
     # provider also enforces short burst windows besides its daily quota.
     adsblol_burst_limit: int = Field(default=10, ge=1)
+    # AirLabs schedules (departures, arrivals, flight status). Optional free key.
+    airlabs_base_url: str = "https://airlabs.co/api/v9"
+    airlabs_api_key: SecretStr | None = None
+    airlabs_monthly_budget: int = Field(default=900, ge=0)
+    airlabs_cache_minutes: int = Field(default=30, ge=5)
     # Minutes between hub traffic samples (8 regional requests each).
     hub_sample_minutes: int = Field(default=90, ge=15)
     http_timeout_seconds: float = 20.0

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cache.backend import CacheBackend
 from app.core.config import Settings
+from app.providers.airlabs import AirLabsClient
 from app.providers.opensky import OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
@@ -32,6 +33,7 @@ class Container:
     opensky: OpenSkyProvider
     regional: RegionalTrafficService
     hubs: HubSampler
+    airlabs: AirLabsClient
 
 
 def get_container(request: Request) -> Container:

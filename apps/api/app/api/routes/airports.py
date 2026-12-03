@@ -177,6 +177,59 @@ async def airport_traffic(
     }
 
 
+@router.get(
+    "/{code}/schedule",
+    summary="Scheduled departures and arrivals with status (AirLabs)",
+    description=(
+        "Flights scheduled roughly over the next 10 hours from AirLabs. Times without a "
+        "suffix are local airport time. Fields the provider does not return are null. "
+        "Requires `AEROTRACK_AIRLABS_API_KEY`; returns `501 feature_unavailable` otherwise. "
+        "Cached for `airlabs_cache_minutes` and limited by a monthly request budget."
+    ),
+)
+async def airport_schedule(
+    code: AirportCode, container: Annotated[Container, Depends(get_container)]
+) -> dict[str, Any]:
+    airport = _airport_or_404(container, code)
+    if not container.airlabs.enabled:
+        raise FeatureUnavailableError(
+            "Flight schedules require an AirLabs API key, which is not configured on this server."
+        )
+    iata, icao = airport.get("iata"), airport.get("icao")
+    cache_key = f"schedule:{iata or icao}"
+    cached = await get_json(container.cache, cache_key)
+    if cached is not None:
+        return cached
+    month_key = f"airlabs:budget:{time.strftime('%Y%m', time.gmtime())}"
+    used = await container.cache.incr(month_key, 32 * 86_400)
+    if used > container.settings.airlabs_monthly_budget:
+        raise UpstreamError("The monthly flight-schedule request budget has been reached.")
+    await container.cache.incr(month_key, 32 * 86_400)  # two requests per refresh
+    try:
+        departures, arrivals = await asyncio.gather(
+            container.airlabs.schedules(iata=iata, icao=icao, direction="departures"),
+            container.airlabs.schedules(iata=iata, icao=icao, direction="arrivals"),
+        )
+    except ProviderError as exc:
+        raise UpstreamError(f"Flight schedules are temporarily unavailable ({exc}).") from exc
+
+    def sort_key(field: str):
+        return lambda row: row.get(field) or ""
+
+    result = {
+        "airport": container.reference.public_airport(airport),
+        "departures": sorted(departures, key=sort_key("dep_time")),
+        "arrivals": sorted(arrivals, key=sort_key("arr_time")),
+        "fetched_at": time.time(),
+        "time_zone_note": "Times are local airport time.",
+        "source": "AirLabs",
+    }
+    await set_json(
+        container.cache, cache_key, result, container.settings.airlabs_cache_minutes * 60
+    )
+    return result
+
+
 COVERAGE_RADIUS_KM = 278  # 150 NM
 
 

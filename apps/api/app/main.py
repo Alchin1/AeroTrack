@@ -27,6 +27,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import RateLimitMiddleware, RequestContextMiddleware
 from app.db.session import create_engine, create_session_factory, init_models
 from app.providers.adsblol import AdsbLolClient
+from app.providers.airlabs import AirLabsClient
 from app.providers.demo import DemoProvider
 from app.providers.enrichment import EnrichmentClient
 from app.providers.opensky import DisabledGlobalProvider, OpenSkyProvider
@@ -45,8 +46,8 @@ photo and weather data, and computes analytics from collected snapshots.
 
 **Data sources:** The OpenSky Network (aircraft states, flight history), adsbdb
 (registry and callsign routes), Planespotters.net (photos), NOAA Aviation Weather
-Center (METAR/TAF), adsb.lol (regional live traffic, ODbL), OurAirports (airports,
-public domain) and OpenFlights (airlines, ODbL).
+Center (METAR/TAF), AirLabs (schedules, optional), adsb.lol (regional live traffic,
+ODbL), OurAirports (airports, public domain) and OpenFlights (airlines, ODbL).
 
 **Units:** metres, metres per second and degrees unless stated otherwise.
 
@@ -98,6 +99,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         opensky=opensky,
         regional=regional,
         hubs=HubSampler(regional, cache, reference, settings, history),
+        airlabs=AirLabsClient(settings, http),
     )
 
 

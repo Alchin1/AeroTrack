@@ -58,6 +58,7 @@ async def status(container: Annotated[Container, Depends(get_container)]) -> dic
             "position_retention_minutes": settings.position_retention_minutes,
             "demo_mode": settings.demo_mode,
             "regional_traffic": settings.adsblol_enabled,
+            "airport_schedules": settings.airlabs_api_key is not None,
         },
         "server_time": time.time(),
     }
