@@ -186,3 +186,19 @@ def test_key_cleaning_and_shape_reveal_nothing_secret() -> None:
         "contains_inner_whitespace": False,
     }
     assert "abc" not in str(shape)
+
+
+def test_codeshares_collapse_into_operating_flight() -> None:
+    from app.services.schedules import collapse_codeshares
+
+    rows = [
+        {"flight_iata": "TK185", "cs_flight_iata": None, "arr_iata": "ORD"},
+        {"flight_iata": "PK5185", "cs_flight_iata": "TK185", "arr_iata": "ORD"},
+        {"flight_iata": "6E4035", "cs_flight_iata": "TK185", "arr_iata": "ORD"},
+        {"flight_iata": "LY9950", "cs_flight_iata": "J221", "arr_iata": "TLV"},  # operator absent
+    ]
+    collapsed = collapse_codeshares(rows)
+    assert [r["flight_iata"] for r in collapsed] == ["TK185", "LY9950"]
+    assert collapsed[0]["codeshares"] == ["6E4035", "PK5185"]
+    assert collapsed[1]["cs_flight_iata"] == "J221" and collapsed[1]["codeshares"] == []
+    assert collapse_codeshares(collapsed) == collapsed  # idempotent on cached data

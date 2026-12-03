@@ -31,6 +31,33 @@ _PAUSE_KEY = "airlabs:paused_until"
 _KEEP_SECONDS = 24 * 3600
 
 
+def collapse_codeshares(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge marketing codeshare rows into the flight that actually operates.
+
+    AirLabs lists each codeshare as its own row with ``cs_flight_iata`` naming the
+    operating flight. Rows whose operating flight is present are folded into it as
+    ``codeshares``; a codeshare whose operating flight is missing is kept and keeps
+    ``cs_flight_iata`` so the interface can say "operated as". Idempotent.
+    """
+    operating = {r.get("flight_iata"): r for r in rows if not r.get("cs_flight_iata")}
+    merged: dict[str, list[str]] = {}
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        target = row.get("cs_flight_iata")
+        if target and target in operating:
+            if row.get("flight_iata"):
+                merged.setdefault(target, []).append(row["flight_iata"])
+            continue
+        kept.append(row)
+    result = []
+    for row in kept:
+        extra = merged.get(row.get("flight_iata") or "", [])
+        existing = row.get("codeshares") or []
+        codeshares = sorted({*existing, *extra})
+        result.append({**row, "codeshares": codeshares})
+    return result
+
+
 class ScheduleUnavailable(Exception):
     """No data can be served (nothing cached and no request allowed)."""
 
@@ -76,6 +103,8 @@ class ScheduleService:
         key = f"schedule:v2:{code}:{direction}"
         cached = await get_json(self._cache, key)
         now = time.time()
+        if cached:
+            cached = {**cached, "flights": collapse_codeshares(cached["flights"])}
         if cached and now - cached["fetched_at"] < self._settings.airlabs_cache_minutes * 60:
             return {**cached, "cache_state": "fresh"}
 
@@ -99,7 +128,8 @@ class ScheduleService:
         time_field = "dep_time" if direction == "departures" else "arr_time"
         entry = {
             "direction": direction,
-            "flights": sorted(rows, key=lambda r: r.get(time_field) or ""),
+            "flights": collapse_codeshares(sorted(rows, key=lambda r: r.get(time_field) or "")),
+            "raw_rows": len(rows),
             "fetched_at": now,
         }
         await set_json(self._cache, key, entry, _KEEP_SECONDS)
