@@ -61,8 +61,18 @@ def test_parser_handles_ground_and_rejects_unusable_rows() -> None:
 
 def test_snap_shares_cells_between_nearby_queries() -> None:
     assert snap(51.2, -0.3, 200) == snap(51.9, -0.9, 249)
-    assert snap(51.2, -0.3, 40)[2] == 80
+    assert snap(51.0, -1.0, 40)[2] == 80  # at the cell centre no offset is needed
     assert snap(-89.9, 179.9, 250)[1] == 179.0
+
+
+def test_snap_bucket_covers_offset_from_cell_centre() -> None:
+    # Baku (GYD) sits ~98 km from its cell centre: a 33 NM request needs > 80 NM.
+    lat, lon, radius = snap(40.4728, 50.0509, 33)
+    from app.services.geo import haversine_km
+
+    offset_nm = haversine_km(40.4728, 50.0509, lat, lon) / 1.852
+    assert radius >= 33 + offset_nm
+    assert radius == 150
 
 
 def regional(settings: Settings) -> RegionalTrafficService:
@@ -254,3 +264,38 @@ async def test_disabled_global_provider_reports_reason_immediately() -> None:
         await DisabledGlobalProvider().fetch_states()
     assert "cloud-hosting" in str(info.value)
     assert info.value.retry_after == 3600
+
+
+def test_coverage_assessment_distinguishes_gaps_from_quiet_skies() -> None:
+    from app.api.routes.airports import assess_coverage
+
+    assert assess_coverage(nearby=0, regional=40, available=True, scheduled=True)["level"] == "good"
+    assert (
+        "quiet" in assess_coverage(nearby=0, regional=40, available=True, scheduled=True)["message"]
+    )
+    limited = assess_coverage(nearby=0, regional=2, available=True, scheduled=True)
+    assert limited["level"] == "limited" and "Only 2 aircraft" in limited["message"]
+    none = assess_coverage(nearby=0, regional=0, available=True, scheduled=True)
+    assert none["level"] == "none" and "missing receiver coverage" in none["message"]
+    assert (
+        assess_coverage(nearby=0, regional=0, available=False, scheduled=True)["level"]
+        == "unavailable"
+    )
+
+
+@respx.mock
+def test_airport_traffic_reports_coverage_for_sparse_regions(client: TestClient, provider) -> None:
+    from app.providers.opensky import ProviderError
+
+    provider.error = ProviderError("down")
+    far = {**AIRBORNE, "hex": "77aa01", "lat": 41.2, "lon": 49.4}  # ~95 km from GYD
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(far))
+    )
+    body = client.get("/api/v1/airports/GYD/traffic", params={"radius_km": 60}).json()
+    assert route.calls.last.request.url.path.endswith("/250")  # full cell queried
+    assert body["count"] == 0
+    assert body["coverage"]["level"] == "limited"
+    assert body["coverage"]["regional_aircraft"] == 1
+    wider = client.get("/api/v1/airports/GYD/traffic", params={"radius_km": 150}).json()
+    assert wider["count"] == 1

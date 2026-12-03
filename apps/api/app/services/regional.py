@@ -18,6 +18,7 @@ from app.core.config import Settings
 from app.providers.adsblol import AdsbLolClient
 from app.providers.models import STATE_FIELDS
 from app.providers.opensky import ProviderError
+from app.services.geo import haversine_km
 from app.services.history import HistoryStore
 
 logger = logging.getLogger("aerotrack.regional")
@@ -30,8 +31,11 @@ def snap(lat: float, lon: float, radius_nm: float) -> tuple[float, float, int]:
     """Snap a query to the centre of its grid cell and a radius bucket."""
     cell_lat = (int((lat + 90) // CELL_DEGREES) + 0.5) * CELL_DEGREES - 90
     cell_lon = (int((lon + 180) // CELL_DEGREES) + 0.5) * CELL_DEGREES - 180
-    bucket = 250 if radius_nm > 150 else 150 if radius_nm > 80 else 80
-    return round(cell_lat, 2), round(cell_lon, 2), min(bucket, MAX_RADIUS_NM)
+    # The cell centre can be ~85 NM from the requested point, so the bucket must cover
+    # the requested radius *plus* that offset, or edges of the area would be missed.
+    needed = radius_nm + haversine_km(lat, lon, cell_lat, cell_lon) / 1.852
+    bucket = next((b for b in (80, 150) if b >= needed), MAX_RADIUS_NM)
+    return round(cell_lat, 2), round(cell_lon, 2), bucket
 
 
 class RegionalTrafficService:

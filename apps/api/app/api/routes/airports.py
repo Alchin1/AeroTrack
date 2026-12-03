@@ -107,7 +107,10 @@ async def airport_traffic(
     states = snapshot.states if snapshot else []
     if not states and container.regional.enabled:
         # No global snapshot here: use regional live data around the airport.
-        regional = await container.regional.area(lat, lon, min(250, radius_km / 1.852 + 30))
+        # Always the full 250 NM cell: it covers >= 165 NM around any point in the
+        # cell, so every radius offered (<= 250 km) is complete and the response is
+        # shared with map viewers through the cache.
+        regional = await container.regional.area(lat, lon, 250)
         states = [AircraftState.from_row(row) for row in regional["aircraft"]]
         status = regional["status"]
     nearby = []
@@ -154,13 +157,62 @@ async def airport_traffic(
                 "phase": phase,
             }
         )
+    regional_count = sum(
+        1
+        for s in states
+        if s.has_position and haversine_km(lat, lon, s.latitude, s.longitude) <= COVERAGE_RADIUS_KM  # type: ignore[arg-type]
+    )
     return {
         "airport": container.reference.public_airport(airport),
         "radius_km": radius_km,
         "status": status,
         "count": len(nearby),
         "items": items,
+        "coverage": assess_coverage(
+            nearby=len(nearby),
+            regional=regional_count,
+            available=status.get("state") in ("live", "stale", "demo"),
+            scheduled=bool(airport.get("scheduled_service")),
+        ),
     }
+
+
+COVERAGE_RADIUS_KM = 278  # 150 NM
+
+
+def assess_coverage(
+    *, nearby: int, regional: int, available: bool, scheduled: bool
+) -> dict[str, Any]:
+    """Tell an empty sky apart from missing receiver coverage.
+
+    Crowd-sourced ADS-B networks only see aircraft near volunteer receivers. If the
+    wider region (150 NM) also shows little or no traffic, an empty airport view
+    most likely reflects missing coverage rather than an absence of flights.
+    """
+    if not available:
+        level, message = "unavailable", "Live data is unavailable, so traffic cannot be assessed."
+    elif regional >= 15:
+        level = "good"
+        message = (
+            "Receiver coverage around this airport looks good."
+            if nearby
+            else "Regional coverage looks good, so the airport appears genuinely quiet right now."
+        )
+    elif regional > 0:
+        level = "limited"
+        message = (
+            f"Only {regional} aircraft are visible within 150 NM. Receiver coverage here is "
+            "limited, so some flights near this airport are probably not shown."
+        )
+    else:
+        level = "none"
+        message = "No aircraft are visible within 150 NM. " + (
+            "This airport has scheduled service, so this almost certainly reflects missing "
+            "receiver coverage rather than empty airspace."
+            if scheduled
+            else "This may reflect missing receiver coverage rather than empty airspace."
+        )
+    return {"level": level, "regional_aircraft": regional, "radius_nm": 150, "message": message}
 
 
 @router.get("/{code}/weather", summary="Latest METAR and TAF for an airport")
