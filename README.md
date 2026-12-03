@@ -84,13 +84,15 @@ flowchart LR
     RD[("Redis (optional)<br/>cache · locks · rate limits")]
   end
   SB[("Supabase<br/>Auth · user data (RLS)")]
-  OS["OpenSky Network"]
+  OS["OpenSky Network<br/>(global)"]
+  LOL["adsb.lol<br/>(regional fallback)"]
   EXT["adsbdb · Planespotters · aviationweather.gov"]
 
   UI -->|"/api/v1/*"| NX --> RT
   UI <-->|"auth + user data"| SB
   RT --> TS & EN & AN & REF
   TS -->|"state vectors"| OS
+  RT -->|"viewport queries"| LOL
   EN --> EXT
   TS --> RD
   EN --> RD
@@ -210,7 +212,8 @@ Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Units are metres, 
 | `GET /health`, `GET /health/ready` | Liveness; readiness with database, cache and feed checks |
 | `GET /api/v1/status` | Feed state (live, stale, unavailable, demo), age, last error, capabilities |
 | `GET /api/v1/aircraft` | All positions (columnar, `ETag`); optional `lamin`/`lomin`/`lamax`/`lomax` |
-| `GET /api/v1/aircraft/{icao24}` | State, registry, route, photo, airline, nearest airport |
+| `GET /api/v1/aircraft/area?lat=&lon=&radius_nm=` | Live aircraft around a point from adsb.lol (cached per 2° cell, budgeted) |
+| `GET /api/v1/aircraft/{icao24}` | State, registry, route, photo, airline, nearest airport (`callsign` optional) |
 | `GET /api/v1/aircraft/{icao24}/track` | Positions recorded within the retention window |
 | `GET /api/v1/airports` | Search (`q`, `country`, `type`, `scheduled`, paging) |
 | `GET /api/v1/airports/map` | Compact list of every airport for map markers |
@@ -253,6 +256,7 @@ GitHub Actions runs all three suites on every push and pull request.
 | Source | Used for | Terms |
 | --- | --- | --- |
 | [The OpenSky Network](https://opensky-network.org) | Live aircraft states; airport flights | Non-commercial use with attribution |
+| [adsb.lol](https://adsb.lol) | Regional live aircraft (hosted fallback) | ODbL 1.0, attribution |
 | [adsbdb](https://www.adsbdb.com) | Aircraft registry; callsign routes | Free public API |
 | [Planespotters.net](https://www.planespotters.net/photo/api) | Aircraft photos | Credit and link to each photo |
 | [NOAA Aviation Weather Center](https://aviationweather.gov) | METAR and TAF | US Government public data |
@@ -264,6 +268,7 @@ GitHub Actions runs all three suites on every push and pull request.
 
 ## Known limitations
 
+- **Hosted deployments:** OpenSky blocks requests from cloud-hosting networks (including Vercel), and credentials do not change that. On such hosts the worldwide snapshot, analytics and homepage figures are unavailable; the live map loads real aircraft region by region from adsb.lol when zoomed in. adsb.lol's free quota (500 requests/day per IP without a key, 1,000 with a free key) is shared across viewers through a 60-second per-cell cache and a daily budget (`AEROTRACK_ADSBLOL_DAILY_BUDGET`). A worldwide hosted feed needs a provider plan that permits it (for example an adsb.lol feeder or sponsor key).
 - Coverage depends on volunteer receivers; oceanic and some continental regions have gaps, and not every aircraft broadcasts ADS-B.
 - Without OpenSky credentials the global snapshot refreshes about every 15 minutes. Positions between updates are estimates (at most three minutes ahead), and the data age is always displayed.
 - Routes come from a callsign database and are labelled as scheduled; they can be wrong for charters or re-used callsigns.

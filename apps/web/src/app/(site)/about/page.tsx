@@ -17,6 +17,12 @@ const SOURCES = [
       "Non-commercial use with attribution. Matthias Schäfer, Martin Strohmeier, Vincent Lenders, Ivan Martinovic and Matthias Wilhelm. “Bringing Up OpenSky: A Large-scale ADS-B Sensor Network for Research”. IPSN 2014.",
   },
   {
+    name: "adsb.lol",
+    href: "https://adsb.lol",
+    use: "Regional live aircraft positions for the area being viewed, used when the worldwide OpenSky feed is not reachable from AeroTrack's hosting.",
+    terms: "Open Database License (ODbL) 1.0. Data © adsb.lol contributors.",
+  },
+  {
     name: "adsbdb",
     href: "https://www.adsbdb.com",
     use: "Aircraft registry details (registration, type, owner) by Mode S address, and scheduled routes associated with callsigns.",
@@ -58,6 +64,7 @@ const SOURCES = [
 
 const LIMITATIONS = [
   "Coverage depends on volunteer ADS-B receivers. Oceans, polar routes and parts of Africa, Asia and South America have gaps, and some aircraft do not broadcast ADS-B at all.",
+  "The OpenSky Network blocks requests from cloud-hosting networks. Where AeroTrack is hosted in the cloud and cannot reach it, the worldwide view is unavailable and live aircraft are loaded region by region from adsb.lol when you zoom in. adsb.lol's free quota limits how often regions refresh (about once a minute), so busy periods may show cached data, which is labelled.",
   "Without OpenSky API credentials the server refreshes global data about every 15 minutes to stay within the anonymous daily credit limit; with credentials it refreshes about every 90 seconds. Between updates, map positions are estimated from the last reported speed and heading for up to three minutes, and the data age is always displayed.",
   "Routes come from a callsign database and are labelled as scheduled; they can be wrong for charter, positioning or re-used callsigns. Aircraft type and registration are only shown when the registry lookup returns them.",
   "Airline filters and counts rely on airline-style callsigns (three-letter ICAO designator followed by a number). Aircraft operating under registration callsigns are not attributed to an airline.",
