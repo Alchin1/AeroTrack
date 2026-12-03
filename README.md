@@ -16,6 +16,8 @@ A full-stack aviation platform: a live global flight map, airport and airline in
 
 ![AeroTrack live map](docs/screenshots/live-map.png)
 
+> Screenshots are taken from the production deployment, which runs in **hosted mode** (see [Data modes](#data-modes)).
+
 ## Contents
 
 - [Features](#features)
@@ -30,17 +32,32 @@ A full-stack aviation platform: a live global flight map, airport and airline in
 - [Known limitations](#known-limitations)
 - [Deployment](#deployment)
 
+## Data modes
+
+AeroTrack runs in one of two modes, chosen automatically from what the server can reach. Every view states which data it shows.
+
+| | Global mode | Hosted mode (production) |
+| --- | --- | --- |
+| When | The server can reach the OpenSky Network (e.g. a home or office network) | Cloud hosts such as Vercel, which OpenSky blocks by policy |
+| Live map | Every tracked aircraft worldwide, refreshed every 90 s (credentials) or 15 min (anonymous) | Live aircraft for the area being viewed from adsb.lol, refreshed about once a minute when zoomed in |
+| Homepage & analytics | Statistics for the whole snapshot | Live traffic within 250 NM of 8 major hubs, sampled every 90 minutes, labelled as such |
+| Airlines & search | Counts across all tracked aircraft | Counts across the latest hub sample |
+| Airport traffic | From the global snapshot | Regional query around the airport |
+| Playback | Recorded global snapshots | One-minute steps of positions recorded for areas viewed recently |
+
+Set `AEROTRACK_OPENSKY_ENABLED=false` on hosts where OpenSky is unreachable so the server reports the reason immediately.
+
 ## Features
 
 **Live flight map**
-- Thousands of real aircraft rendered with WebGL (MapLibre), rotated by track and coloured by altitude; emergency squawks highlighted.
+- Real aircraft rendered with WebGL (MapLibre), rotated by track and coloured by altitude; emergency squawks highlighted.
 - Movement between data updates is dead-reckoned from speed and heading (capped at three minutes); the data age is always shown.
 - Clustering at world zoom, airport markers, traffic density heatmap, callsign labels.
 - Dark, light, streets and satellite basemaps; 2D map or 3D globe.
 - Search across live flights, airports and airlines; filters for altitude, ground speed, airline, country of registration, emitter category and squawk.
 - Aircraft panel with photo (credited), scheduled route, recorded trail, flight and registry data; follow mode; fullscreen.
 - Shareable URLs for map position and selection, keyboard shortcuts (`?` lists them), geolocation control.
-- Historical playback of recently recorded snapshots.
+- Historical playback of recently recorded traffic (global snapshots, or regional recordings in hosted mode).
 
 **Aircraft, airports and airlines**
 - Aircraft pages with position map, trail, route, registry details and recorded positions.
@@ -48,7 +65,7 @@ A full-stack aviation platform: a live global flight map, airport and airline in
 - Airport pages with runways, decoded METAR and TAF, live nearby traffic with inferred approach/departure activity, and OpenSky arrivals and departures when API credentials are configured.
 - Airline directory ranked by aircraft currently airborne, with live fleet pages.
 
-**Analytics** — statistics computed from the current snapshot (totals, altitude and speed distributions, countries, regions, airlines, flight phase) and trends from snapshots collected by the server. Every chart has a data-table view and shows its source and timestamp.
+**Analytics** — statistics computed from real collected data (totals, altitude and speed distributions, countries, regions, airlines, flight phase; per-hub counts in hosted mode) and trends from snapshots or samples collected by the server. Every chart has a data-table view and shows its source and timestamp.
 
 **Accounts (Supabase)** — registration, sign-in, password recovery, profile, synced display preferences (theme, units, map style), saved aircraft with notes, airport bookmarks, collections, recently viewed history and opt-in browser alerts when a saved aircraft appears, takes off or lands.
 
@@ -100,6 +117,7 @@ flowchart LR
   TS -->|"persist snapshot"| AN
 ```
 
+- **Hosted fallback.** `RegionalTrafficService` answers viewport queries from adsb.lol, snapping requests to a 2° grid so viewers share one cached response, enforcing a daily request budget in Redis, retrying transient timeouts and serving labelled cached data when the quota is reached. `HubSampler` samples eight hub areas through the same budget for statistics and history.
 - **Ingestion.** `TrafficService` polls OpenSky (`background` mode on long-running hosts) or refreshes when a request finds the snapshot older than the refresh interval (`on_demand` mode for serverless). Concurrent refreshes are coalesced with an in-process lock plus a distributed cache lock, and the latest snapshot is shared between instances through the cache.
 - **Polling budget.** Anonymous OpenSky access allows 400 credits/day and a global request costs 4, so the default interval is 15 minutes; with API credentials it drops to 90 seconds. Clients poll at a third of the server interval, and unchanged snapshots cost only a `304`/no re-decode.
 - **Payloads.** Aircraft are sent as a columnar array (fields once, rows of values), memoized per snapshot and gzip-compressed — roughly 340 KB for ~9,000 aircraft.
@@ -139,6 +157,7 @@ docs/screenshots/
 | Backend | Python 3.12+, FastAPI, Pydantic Settings, httpx, SQLAlchemy 2 (async), asyncpg / aiosqlite, redis-py |
 | Data stores | PostgreSQL (history), Redis (optional cache), Supabase (auth and user data) |
 | Quality | Ruff, ESLint, Prettier, pytest + respx, Vitest + Testing Library, Playwright, GitHub Actions |
+| Hosting | Vercel (web and API), Supabase (PostgreSQL, Auth), Upstash Redis — all on free plans |
 
 ## Getting started
 
@@ -227,7 +246,8 @@ Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Units are metres, 
 | `GET /api/v1/analytics/history?hours=` | Trend from collected snapshots |
 | `GET /api/v1/analytics/heatmap` | Density grid |
 | `GET /api/v1/analytics/highlights` | Busiest airports, fastest and highest aircraft, emergencies |
-| `GET /api/v1/history/timeline`, `/history/frame?at=` | Playback timeline and frames |
+| `GET /api/v1/analytics/hubs`, `/hubs/positions` | Hub-sampled statistics and positions (hosted mode) |
+| `GET /api/v1/history/timeline`, `/history/frame?at=&window=` | Playback timeline (`mode: snapshots` or `regional`, optional bounds) and frames |
 | `POST /internal/ingest` | Token-protected refresh trigger for schedulers |
 
 All `/api/` routes are rate limited per client IP (default 240 requests/minute) and return `429` with `Retry-After` when exceeded.
@@ -245,11 +265,11 @@ cd apps/web && npm run lint && npm run typecheck && npm run format:check && npm 
 cd apps/web && npx playwright install chromium && npm run test:e2e
 ```
 
-- **API (60 tests):** state-vector parsing, refresh coalescing, backoff and `Retry-After`, staleness, snapshot sharing between instances, analytics, reference search, enrichment outages, conditional requests, validation errors, rate limiting, playback and ingestion auth.
-- **Web (46 tests):** feed decoding, dead reckoning, great-circle paths, filters, units, validation, safe redirects, feed status, alert detection and components.
+- **API (76 tests):** state-vector parsing, refresh coalescing, backoff and `Retry-After`, staleness, snapshot sharing between instances, analytics, reference search, enrichment outages, conditional requests, validation errors, rate limiting, playback and ingestion auth.
+- **Web (48 tests):** feed decoding, dead reckoning, great-circle paths, filters, units, validation, safe redirects, feed status, alert detection and components.
 - **End-to-end (12 tests):** homepage, search, live map selection and filters, airport directory and details, analytics tables, contact form, unconfigured accounts, 404, theme persistence and mobile layout.
 
-GitHub Actions runs all three suites on every push and pull request.
+GitHub Actions runs all three suites on every push and pull request. Releases are additionally checked against production with scripted browser tests: account registration with email confirmation, password recovery, saved items, collections, history and preference sync, contact delivery, Content Security Policy compliance and mobile layout.
 
 ## Data sources
 
@@ -283,7 +303,7 @@ GitHub Actions runs all three suites on every push and pull request.
 
 **Web (Vercel):** create a project with root directory `apps/web`. Set `AEROTRACK_API_ORIGIN`, `NEXT_PUBLIC_SITE_URL` and the Supabase variables. `npm run build` copies the MapLibre worker into `public/vendor` automatically.
 
-**API, option A — Vercel (serverless):** create a second project with root directory `apps/api` (detected through `main.py`). Set `AEROTRACK_INGEST_MODE=on_demand`, `AEROTRACK_ENVIRONMENT=production`, `AEROTRACK_TRUST_PROXY_HEADERS=true`, a PostgreSQL `AEROTRACK_DATABASE_URL`, and ideally `AEROTRACK_REDIS_URL` so instances share one snapshot. Snapshots then refresh on request; to record history continuously, call `POST /internal/ingest` from a scheduler with `AEROTRACK_INGEST_TOKEN`.
+**API, option A — Vercel (serverless, as in production):** create a second project with root directory `apps/api` (detected through `main.py`). Set `AEROTRACK_INGEST_MODE=on_demand`, `AEROTRACK_ENVIRONMENT=production`, `AEROTRACK_TRUST_PROXY_HEADERS=true`, `AEROTRACK_OPENSKY_ENABLED=false`, a PostgreSQL `AEROTRACK_DATABASE_URL` (the Supabase transaction pooler URL works as-is) and `REDIS_URL` (Upstash) so instances share caches and the request budget. Snapshots then refresh on request; to record history continuously, call `POST /internal/ingest` from a scheduler with `AEROTRACK_INGEST_TOKEN`.
 
 **API, option B — container host:** `docker build -t aerotrack-api apps/api` and run it with the same variables and `AEROTRACK_INGEST_MODE=background` (the image default). The container exposes port 8000 (or `$PORT`) with a health check on `/health`.
 

@@ -13,7 +13,7 @@ export default function AnalyticsPage() {
     <>
       <PageHeader
         title="Analytics"
-        description="Statistics calculated from the latest global snapshot and trends from snapshots this server has collected."
+        description="Statistics calculated from live aircraft data collected by this server. Every view states its source, coverage and time."
       />
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <AnalyticsDashboard />
