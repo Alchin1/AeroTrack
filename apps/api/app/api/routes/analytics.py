@@ -76,4 +76,6 @@ async def highlights(container: Annotated[Container, Depends(get_container)]) ->
 )
 async def hubs(container: Annotated[Container, Depends(get_container)]) -> dict[str, Any]:
     sample = await container.hubs.latest()
+    if sample is not None:
+        sample = {k: v for k, v in sample.items() if k != "rows"}
     return {"sample": sample, "source_id": "adsb.lol-hubs"}

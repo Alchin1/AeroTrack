@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from app.cache.backend import get_json, set_json
 from app.core.container import Container, get_container
 from app.core.errors import FeatureUnavailableError, NotFoundError, UpstreamError
+from app.providers.models import AircraftState
 from app.providers.opensky import ProviderError
 from app.services.analytics import flight_phase
 from app.services.geo import bearing_deg, haversine_km
@@ -102,8 +103,15 @@ async def airport_traffic(
     snapshot = await container.traffic.current()
     lat, lon = airport["lat"], airport["lon"]
     elevation_m = (airport.get("elevation_ft") or 0) / 3.28084
+    status = container.traffic.status().as_dict()
+    states = snapshot.states if snapshot else []
+    if not states and container.regional.enabled:
+        # No global snapshot here: use regional live data around the airport.
+        regional = await container.regional.area(lat, lon, min(250, radius_km / 1.852 + 30))
+        states = [AircraftState.from_row(row) for row in regional["aircraft"]]
+        status = regional["status"]
     nearby = []
-    for s in snapshot.states if snapshot else []:
+    for s in states:
         if not s.has_position:
             continue
         distance = haversine_km(lat, lon, s.latitude, s.longitude)  # type: ignore[arg-type]
@@ -149,7 +157,7 @@ async def airport_traffic(
     return {
         "airport": container.reference.public_airport(airport),
         "radius_km": radius_km,
-        "status": container.traffic.status().as_dict(),
+        "status": status,
         "count": len(nearby),
         "items": items,
     }

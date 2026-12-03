@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import re
 import time
+from collections import Counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Path, Query
@@ -13,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.core.container import Container, get_container
 from app.core.errors import AppError, NotFoundError
 from app.db.session import check_database
+from app.services.live import live_states
 
 health_router = APIRouter(tags=["health"])
 router = APIRouter(prefix="/api/v1", tags=["platform"])
@@ -62,6 +64,9 @@ async def status(container: Annotated[Container, Depends(get_container)]) -> dic
 
 
 _HEX = re.compile(r"^[0-9a-f]{1,6}$")
+REGIONAL_BUCKET_SECONDS = 60
+# Regional cells refresh about once a minute, so a frame looks back slightly further.
+REGIONAL_FRAME_WINDOW = 150
 
 
 @router.get("/search", summary="Search aircraft, airports and airlines")
@@ -71,11 +76,12 @@ async def search(
     limit: Annotated[int, Query(ge=1, le=25)] = 8,
 ) -> dict[str, Any]:
     needle = q.strip().upper().replace(" ", "")
-    snapshot = await container.traffic.current()
+    states, coverage = await live_states(container)
+    counts = Counter(s.airline_designator for s in states if s.airline_designator)
     aircraft = []
-    if snapshot:
+    if states:
         exact, prefix = [], []
-        for s in snapshot.states:
+        for s in states:
             callsign = (s.callsign or "").upper()
             if callsign == needle or s.icao24 == needle.lower():
                 exact.append(s)
@@ -101,10 +107,16 @@ async def search(
         ]
     airports = container.reference.search_airports(q, limit=limit).items
     airlines = [
-        {**a, "live_count": container.traffic.airline_counts().get(a["icao"], 0)}
+        {**a, "live_count": counts.get(a["icao"], 0)}
         for a in container.reference.search_airlines(q, limit=limit)
     ]
-    return {"query": q, "aircraft": aircraft, "airports": airports, "airlines": airlines}
+    return {
+        "query": q,
+        "aircraft": aircraft,
+        "airports": airports,
+        "airlines": airlines,
+        "coverage": coverage,
+    }
 
 
 @router.get("/airlines", summary="Airline directory with live aircraft counts")
@@ -115,8 +127,8 @@ async def airlines(
     sort: Annotated[str, Query(pattern="^(live|name)$")] = "live",
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> dict[str, Any]:
-    await container.traffic.current()
-    counts = container.traffic.airline_counts()
+    states, coverage = await live_states(container)
+    counts = Counter(s.airline_designator for s in states if s.airline_designator)
     items = [
         {**a, "live_count": counts.get(a["icao"], 0)}
         for a in container.reference.search_airlines(q, limit=10_000)
@@ -128,6 +140,7 @@ async def airlines(
         "total": len(items),
         "items": items[:limit],
         "status": container.traffic.status().as_dict(),
+        "coverage": coverage,
     }
 
 
@@ -139,21 +152,44 @@ async def airline_details(
     airline = container.reference.get_airline(icao)
     if airline is None:
         raise NotFoundError(f"Airline {icao.upper()} was not found.")
-    snapshot = await container.traffic.current()
-    fleet = [
-        s.to_dict()
-        for s in (snapshot.states if snapshot else [])
-        if s.airline_designator == airline["icao"]
-    ]
-    return {"airline": airline, "live": fleet, "status": container.traffic.status().as_dict()}
+    states, coverage = await live_states(container)
+    fleet = [s.to_dict() for s in states if s.airline_designator == airline["icao"]]
+    return {
+        "airline": airline,
+        "live": fleet,
+        "status": container.traffic.status().as_dict(),
+        "coverage": coverage,
+    }
 
 
-@router.get("/history/timeline", summary="Snapshot times available for playback")
+@router.get(
+    "/history/timeline",
+    summary="Times available for playback",
+    description=(
+        "Global snapshot times when the server has them (`mode: snapshots`). Otherwise "
+        "one-minute buckets of positions recorded from regional data inside the given "
+        "bounds (`mode: regional`), which cover only areas viewed recently. "
+        "`window_seconds` is the frame window clients should request."
+    ),
+)
 async def playback_timeline(
     container: Annotated[Container, Depends(get_container)],
+    lamin: Annotated[float, Query(ge=-90, le=90)] = -90,
+    lomin: Annotated[float, Query(ge=-180, le=180)] = -180,
+    lamax: Annotated[float, Query(ge=-90, le=90)] = 90,
+    lomax: Annotated[float, Query(ge=-180, le=180)] = 180,
 ) -> dict[str, Any]:
+    times = await container.history.timeline()
+    if times:
+        mode, window = "snapshots", max(60, container.traffic.refresh_interval + 30)
+    else:
+        bbox = (lamin, lomin, lamax, lomax)
+        times = await container.history.position_buckets(bbox, REGIONAL_BUCKET_SECONDS)
+        mode, window = "regional", REGIONAL_FRAME_WINDOW
     return {
-        "times": await container.history.timeline(),
+        "times": times,
+        "mode": mode,
+        "window_seconds": window,
         "retention_minutes": container.settings.position_retention_minutes,
     }
 
@@ -167,8 +203,9 @@ async def playback_frame(
     lamax: Annotated[float, Query(ge=-90, le=90)] = 90,
     lomax: Annotated[float, Query(ge=-180, le=180)] = 180,
     limit: Annotated[int, Query(ge=1, le=15000)] = 12000,
+    window: Annotated[int | None, Query(ge=30, le=1800)] = None,
 ) -> dict[str, Any]:
-    window = max(60, container.traffic.refresh_interval + 30)
+    window = window or max(60, container.traffic.refresh_interval + 30)
     items = await container.history.frame(at, (lamin, lomin, lamax, lomax), window, limit)
     return {"at": at, "count": len(items), "items": items}
 

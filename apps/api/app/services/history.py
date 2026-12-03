@@ -15,6 +15,8 @@ from app.providers.models import AircraftState, TrafficSnapshot
 
 logger = logging.getLogger("aerotrack.history")
 _BATCH = 2000
+# Source id of hub samples (statistics-only snapshot records).
+SAMPLE_SOURCE = "adsb.lol-hubs"
 
 
 class HistoryStore:
@@ -181,16 +183,38 @@ class HistoryStore:
         return deduped
 
     async def timeline(self) -> list[int]:
-        """Distinct snapshot times available for playback (within position retention)."""
+        """Global snapshot times available for playback (within position retention).
+
+        Hub samples are excluded: they store statistics only, not positions.
+        """
         async with self._sessions() as session:
             result = await session.execute(
                 select(TrafficSnapshotRecord.data_time)
                 .where(
                     TrafficSnapshotRecord.data_time >= int(time.time()) - self._position_retention
                 )
+                .where(TrafficSnapshotRecord.source != SAMPLE_SOURCE)
                 .order_by(TrafficSnapshotRecord.data_time)
             )
             return [int(t) for t in result.scalars().all()]
+
+    async def position_buckets(
+        self, bbox: tuple[float, float, float, float], bucket_seconds: int
+    ) -> list[int]:
+        """Distinct time buckets of recorded positions inside ``bbox`` (bucket end times)."""
+        lamin, lomin, lamax, lomax = bbox
+        since = int(time.time()) - self._position_retention
+        query = (
+            select(PositionReport.data_time)
+            .where(PositionReport.data_time >= since)
+            .where(PositionReport.latitude.between(lamin, lamax))
+        )
+        if lomin <= lomax:
+            query = query.where(PositionReport.longitude.between(lomin, lomax))
+        async with self._sessions() as session:
+            times = (await session.execute(query.distinct())).scalars().all()
+        buckets = {(int(t) // bucket_seconds + 1) * bucket_seconds for t in times}
+        return sorted(buckets)
 
     async def frame(
         self, at: int, bbox: tuple[float, float, float, float], window_seconds: int, limit: int

@@ -184,3 +184,43 @@ def test_hub_sample_statistics_and_trend(client: TestClient) -> None:
     ).json()["points"]
     assert len(points) == 1
     assert points[0]["hubs"]["JFK"] == 2
+
+
+@respx.mock
+def test_hosted_mode_fallbacks_without_global_feed(client: TestClient, provider) -> None:
+    from app.providers.opensky import ProviderError
+
+    provider.error = ProviderError("OpenSky request failed: ConnectError", status=None)
+    respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE, GROUND))
+    )
+    # Airport traffic comes from regional data.
+    traffic = client.get("/api/v1/airports/LHR/traffic", params={"radius_km": 60}).json()
+    assert traffic["status"]["source"] == "adsb.lol"
+    assert {a["icao24"] for a in traffic["items"]} == {"4ca87c", "abcdef"}
+
+    # Airline counts, fleets and aircraft search use the hub sample, and say so.
+    airlines = client.get("/api/v1/airlines", params={"limit": 1}).json()
+    assert airlines["coverage"]["source"] == "hub_sample"
+    assert airlines["items"][0]["icao"] == "RYR" and airlines["items"][0]["live_count"] == 1
+    fleet = client.get("/api/v1/airlines/RYR").json()
+    assert fleet["live"][0]["callsign"] == "RYR1234"
+    search = client.get("/api/v1/search", params={"q": "RYR12"}).json()
+    assert search["aircraft"][0]["icao24"] == "4ca87c"
+    assert "rows" not in client.get("/api/v1/analytics/hubs").json()["sample"]
+
+    # Playback falls back to one-minute buckets of regional positions.
+    timeline = client.get(
+        "/api/v1/history/timeline", params={"lamin": 50, "lomin": -2, "lamax": 53, "lomax": 2}
+    ).json()
+    assert timeline["mode"] == "regional"
+    assert timeline["window_seconds"] == 150
+    assert len(timeline["times"]) == 1
+    frame = client.get(
+        "/api/v1/history/frame", params={"at": timeline["times"][0], "window": 150}
+    ).json()
+    assert [item["icao24"] for item in frame["items"]] == ["4ca87c"]
+    elsewhere = client.get(
+        "/api/v1/history/timeline", params={"lamin": -40, "lomin": 100, "lamax": -30, "lomax": 120}
+    ).json()
+    assert elsewhere["times"] == []

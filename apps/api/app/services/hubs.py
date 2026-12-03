@@ -18,13 +18,13 @@ from app.cache.backend import CacheBackend, get_json, set_json
 from app.core.config import Settings
 from app.providers.models import AircraftState, TrafficSnapshot
 from app.services.analytics import compact_stats, compute_highlights, compute_summary
-from app.services.history import HistoryStore
+from app.services.history import SAMPLE_SOURCE, HistoryStore
 from app.services.reference import ReferenceData
 from app.services.regional import RegionalTrafficService
 
 logger = logging.getLogger("aerotrack.hubs")
 
-SOURCE = "adsb.lol-hubs"
+SOURCE = SAMPLE_SOURCE
 LATEST_KEY = "hubs:latest:v1"
 
 # (name, airport code, latitude, longitude)
@@ -124,6 +124,8 @@ class HubSampler:
                 "summary": summary,
                 "highlights": compute_highlights(snapshot, self._reference),
                 "attribution": "adsb.lol (ODbL 1.0)",
+                # Aircraft rows are cached for search and airline views, not returned.
+                "rows": [s.to_row() for s in merged.values()],
             }
             await set_json(self._cache, LATEST_KEY, result, 7 * 86_400)
             if self._history is not None:
