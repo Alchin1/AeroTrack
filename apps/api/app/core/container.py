@@ -14,6 +14,7 @@ from app.providers.opensky import OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
 from app.services.reference import ReferenceData
+from app.services.regional import RegionalTrafficService
 from app.services.traffic import TrafficService
 
 
@@ -28,6 +29,7 @@ class Container:
     traffic: TrafficService
     enrichment: EnrichmentService
     opensky: OpenSkyProvider
+    regional: RegionalTrafficService
 
 
 def get_container(request: Request) -> Container:

@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import httpx
+import pytest
+import respx
+from fastapi.testclient import TestClient
+
+from app.cache.backend import MemoryCache
+from app.core.config import Settings
+from app.providers.adsblol import AdsbLolClient, parse_adsblol_aircraft
+from app.services.regional import RegionalTrafficService, snap
+
+AIRBORNE = {
+    "hex": "4ca87c",
+    "flight": "RYR1234 ",
+    "r": "EI-DCL",
+    "t": "B738",
+    "alt_baro": 35000,
+    "alt_geom": 35500,
+    "gs": 450,
+    "track": 95.5,
+    "baro_rate": -1000,
+    "squawk": "2200",
+    "category": "A3",
+    "lat": 51.5,
+    "lon": -0.4,
+    "seen_pos": 2.0,
+    "seen": 1.0,
+    "mlat": [],
+}
+GROUND = {"hex": "abcdef", "alt_baro": "ground", "gs": 5, "lat": 51.47, "lon": -0.46, "seen": 3}
+
+
+def payload(*aircraft: dict) -> dict:
+    return {
+        "ac": list(aircraft),
+        "now": 1_800_000_000_000,
+        "total": len(aircraft),
+        "msg": "No error",
+    }
+
+
+def test_parser_converts_units_and_hints() -> None:
+    state, hints = parse_adsblol_aircraft(AIRBORNE, 1_800_000_000)  # type: ignore[misc]
+    assert state.callsign == "RYR1234"
+    assert state.baro_altitude == pytest.approx(10_668)
+    assert state.velocity == pytest.approx(231.5, rel=1e-3)
+    assert state.vertical_rate == pytest.approx(-5.08)
+    assert state.category == 4
+    assert state.time_position == 1_800_000_000 - 2
+    assert state.origin_country is None
+    assert hints == {"registration": "EI-DCL", "type": "B738"}
+
+
+def test_parser_handles_ground_and_rejects_unusable_rows() -> None:
+    state, _ = parse_adsblol_aircraft(GROUND, 0)  # type: ignore[misc]
+    assert state.on_ground and state.baro_altitude is None
+    assert parse_adsblol_aircraft({"hex": "~1a2b3c", "lat": 1, "lon": 1}, 0) is None
+    assert parse_adsblol_aircraft({"hex": "4ca87c"}, 0) is None
+
+
+def test_snap_shares_cells_between_nearby_queries() -> None:
+    assert snap(51.2, -0.3, 200) == snap(51.9, -0.9, 249)
+    assert snap(51.2, -0.3, 40)[2] == 80
+    assert snap(-89.9, 179.9, 250)[1] == 179.0
+
+
+def regional(settings: Settings) -> RegionalTrafficService:
+    http = httpx.AsyncClient()
+    return RegionalTrafficService(AdsbLolClient(settings, http), MemoryCache(), settings)
+
+
+@pytest.fixture
+def regional_settings() -> Settings:
+    return Settings(environment="test", adsblol_daily_budget=2, _env_file=None)
+
+
+@respx.mock
+async def test_area_is_cached_per_cell(regional_settings: Settings) -> None:
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE, GROUND))
+    )
+    service = regional(regional_settings)
+    first = await service.area(51.5, -0.4, 250)
+    second = await service.area(51.6, -0.5, 200)
+    assert route.call_count == 1
+    assert first["status"]["state"] == "live"
+    assert len(second["aircraft"]) == 2
+    assert first["hints"]["4ca87c"]["type"] == "B738"
+
+
+@respx.mock
+async def test_budget_exhaustion_serves_unavailable_without_calling(
+    regional_settings: Settings,
+) -> None:
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE))
+    )
+    service = regional(regional_settings)
+    await service.area(10, 10, 250)
+    await service.area(30, 30, 250)
+    third = await service.area(-30, -60, 250)
+    assert route.call_count == 2
+    assert third["status"]["state"] == "unavailable"
+    assert "budget" in third["status"]["last_error"]
+
+
+@respx.mock
+async def test_quota_error_backs_off(regional_settings: Settings) -> None:
+    route = respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(429, headers={"Retry-After": "120"})
+    )
+    service = regional(regional_settings.model_copy(update={"adsblol_daily_budget": 100}))
+    result = await service.area(10, 10, 250)
+    assert result["status"]["state"] == "unavailable"
+    await service.area(40, 40, 250)
+    assert route.call_count == 1  # no further calls while blocked
+
+
+@respx.mock
+def test_area_endpoint(client: TestClient) -> None:
+    respx.get(url__startswith="https://api.adsb.lol/v2/point/").mock(
+        return_value=httpx.Response(200, json=payload(AIRBORNE))
+    )
+    body = client.get("/api/v1/aircraft/area", params={"lat": 51.5, "lon": -0.4}).json()
+    assert body["status"]["source"] == "adsb.lol"
+    assert body["fields"][0] == "icao24"
+    assert body["aircraft"][0][0] == "4ca87c"
+    assert client.get("/api/v1/aircraft/area", params={"lat": 100, "lon": 0}).status_code == 422

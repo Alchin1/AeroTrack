@@ -26,12 +26,14 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RateLimitMiddleware, RequestContextMiddleware
 from app.db.session import create_engine, create_session_factory, init_models
+from app.providers.adsblol import AdsbLolClient
 from app.providers.demo import DemoProvider
 from app.providers.enrichment import EnrichmentClient
 from app.providers.opensky import OpenSkyProvider
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
 from app.services.reference import ReferenceData
+from app.services.regional import RegionalTrafficService
 from app.services.traffic import TrafficService
 
 logger = logging.getLogger("aerotrack")
@@ -42,7 +44,8 @@ photo and weather data, and computes analytics from collected snapshots.
 
 **Data sources:** The OpenSky Network (aircraft states, flight history), adsbdb
 (registry and callsign routes), Planespotters.net (photos), NOAA Aviation Weather
-Center (METAR/TAF), OurAirports (airports, public domain) and OpenFlights (airlines, ODbL).
+Center (METAR/TAF), adsb.lol (regional live traffic, ODbL), OurAirports (airports,
+public domain) and OpenFlights (airlines, ODbL).
 
 **Units:** metres, metres per second and degrees unless stated otherwise.
 
@@ -86,6 +89,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         traffic=traffic,
         enrichment=enrichment,
         opensky=opensky,
+        regional=RegionalTrafficService(AdsbLolClient(settings, http), cache, settings),
     )
 
 

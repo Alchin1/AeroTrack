@@ -55,6 +55,7 @@ async def status(container: Annotated[Container, Depends(get_container)]) -> dic
             "position_history": settings.store_positions,
             "position_retention_minutes": settings.position_retention_minutes,
             "demo_mode": settings.demo_mode,
+            "regional_traffic": settings.adsblol_enabled,
         },
         "server_time": time.time(),
     }

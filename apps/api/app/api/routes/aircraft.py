@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import Response
 
 from app.core.container import Container, get_container
-from app.core.errors import NotFoundError
+from app.core.errors import FeatureUnavailableError, NotFoundError
 from app.providers.models import STATE_FIELDS
 from app.services.analytics import flight_phase
 from app.services.geo import in_bbox
@@ -67,6 +67,27 @@ async def list_aircraft(
     # Splice the (small, frequently changing) status object into the memoized body.
     body = b'{"status":' + json.dumps(status, separators=(",", ":")).encode() + b"," + payload[1:]
     return Response(body, media_type="application/json", headers=headers)
+
+
+@router.get(
+    "/area",
+    summary="Live aircraft around a point (regional provider)",
+    description=(
+        "Live aircraft within `radius_nm` (max 250) of a point from adsb.lol (ODbL). "
+        "Queries snap to a 2° grid and are cached and shared between viewers to stay "
+        "within the provider's daily quota; `status.state` is `stale` when cached data "
+        "is served because of quota or provider errors."
+    ),
+)
+async def aircraft_in_area(
+    container: Annotated[Container, Depends(get_container)],
+    lat: Annotated[float, Query(ge=-90, le=90)],
+    lon: Annotated[float, Query(ge=-180, le=180)],
+    radius_nm: Annotated[float, Query(gt=0, le=250)] = 250,
+) -> dict[str, Any]:
+    if not container.regional.enabled:
+        raise FeatureUnavailableError("Regional live traffic is disabled on this server.")
+    return await container.regional.area(lat, lon, radius_nm)
 
 
 @router.get("/{icao24}", summary="Aircraft details")
