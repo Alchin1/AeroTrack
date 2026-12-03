@@ -4,13 +4,21 @@ import { Map as MapIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo } from "react";
-import { FeedStatusBadge } from "@/components/map/feed-status";
+import { FeedStatusBadge, RegionalStatusBadge } from "@/components/map/feed-status";
 import { buttonClasses, Panel, Skeleton } from "@/components/ui/primitives";
 import { ErrorState } from "@/components/ui/states";
 import { CollectionPicker, SaveButton, ShareButton } from "@/components/user/save-actions";
 import { RecordView } from "@/components/user/record-view";
 import { useAircraftDetails } from "@/hooks/use-aircraft-details";
-import { altitudeOf } from "@/lib/aircraft";
+import { useApi } from "@/hooks/use-api";
+import { altitudeOf, decodeFeed, flightPhase } from "@/lib/aircraft";
+import type { RegionalStatus } from "@/hooks/use-regional-traffic";
+import type { AircraftFeed } from "@/lib/types";
+
+type RegionalAreaResponse = Omit<AircraftFeed, "status"> & {
+  status: RegionalStatus;
+  hints: Record<string, { registration: string | null; type: string | null }>;
+};
 import { usePreferences } from "@/lib/preferences";
 import { formatAltitude, formatUtcTime } from "@/lib/units";
 import { AircraftDataSections, AircraftPhoto, PhaseBadge, RouteSummary } from "./aircraft-info";
@@ -21,8 +29,57 @@ const TrafficMap = dynamic(() => import("@/components/map/traffic-map"), {
 });
 
 export function AircraftPageView({ icao24 }: { icao24: string }) {
-  const { details, track, loading, error, notFound } = useAircraftDetails(icao24, null);
+  const base = useAircraftDetails(icao24, null);
+  const { track, loading, error, notFound } = base;
   const { units } = usePreferences();
+
+  // Without the global snapshot (hosted mode), look the aircraft up in regional
+  // live data around its last recorded position.
+  const last = track.at(-1);
+  const needsRegional = Boolean(base.details && !base.details.state && last);
+  const regional = useApi<RegionalAreaResponse>(
+    needsRegional && last ? "/api/v1/aircraft/area" : null,
+    last ? { lat: last.latitude.toFixed(2), lon: last.longitude.toFixed(2), radius_nm: 250 } : undefined,
+    60_000,
+  );
+  const regionalState = useMemo(() => {
+    if (!regional.data) return undefined;
+    return decodeFeed({ ...regional.data, status: {} as AircraftFeed["status"] }).find(
+      (a) => a.icao24 === icao24,
+    );
+  }, [regional.data, icao24]);
+  // A second lookup with the callsign resolves the scheduled route and airline.
+  const enriched = useAircraftDetails(
+    regionalState?.callsign ? icao24 : null,
+    null,
+    regionalState?.callsign ?? null,
+  );
+  const details = useMemo(() => {
+    if (!base.details || !regionalState) return base.details;
+    const hint = regional.data?.hints[icao24];
+    const extra = enriched.details;
+    return {
+      ...base.details,
+      tracked: true,
+      state: { ...regionalState, phase: flightPhase(regionalState) },
+      route: extra?.route ?? base.details.route,
+      airline: extra?.airline ?? base.details.airline,
+      registry:
+        base.details.registry ??
+        (hint?.registration || hint?.type
+          ? {
+              registration: hint.registration,
+              type: hint.type,
+              icao_type: hint.type,
+              manufacturer: null,
+              owner: null,
+              owner_country: null,
+              operator_code: null,
+            }
+          : null),
+    };
+  }, [base.details, regionalState, regional.data, enriched.details, icao24]);
+  const usingRegional = Boolean(regionalState);
   const state = details?.state;
   const title = state?.callsign ?? details?.registry?.registration ?? icao24.toUpperCase();
   const aircraft = useMemo(() => (state ? [state] : []), [state]);
@@ -108,7 +165,18 @@ export function AircraftPageView({ icao24 }: { icao24: string }) {
 
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_380px] lg:px-8">
         <div className="min-w-0 space-y-6">
-          <FeedStatusBadge status={details.status} error={null} className="w-fit" />
+          {usingRegional ? (
+            <div className="w-fit">
+              <RegionalStatusBadge
+                active
+                status={regional.data?.status ?? null}
+                error={regional.error}
+                count={regional.data?.aircraft.length ?? 0}
+              />
+            </div>
+          ) : (
+            <FeedStatusBadge status={details.status} error={null} className="w-fit" />
+          )}
           {state ? (
             <div className="h-[360px] overflow-hidden rounded-lg border border-border">
               <TrafficMap
