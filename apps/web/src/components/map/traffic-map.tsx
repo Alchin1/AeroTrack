@@ -20,17 +20,21 @@ export default function TrafficMap({
   zoom = 8.5,
   aircraft,
   marker,
+  trail,
   label,
 }: {
   center: [number, number];
   zoom?: number;
   aircraft: Aircraft[];
   marker?: { code: string; name: string };
+  /** Recorded positions as [lon, lat], drawn as a trail ending at the current position. */
+  trail?: [number, number][];
   label: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const aircraftRef = useRef(aircraft);
+  const trailRef = useRef(trail);
   const router = useRouter();
   const { theme } = usePreferences();
   const dark = resolveTheme(theme) === "dark";
@@ -68,6 +72,13 @@ export default function TrafficMap({
         });
       }
       setSourceData(map, SOURCES.aircraft, aircraftFeatures(aircraftRef.current, Date.now() / 1000));
+      if (trailRef.current && trailRef.current.length > 1) {
+        setSourceData(map, SOURCES.trail, {
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: trailRef.current },
+          properties: {},
+        });
+      }
     });
     map.on("click", LAYERS.aircraft, (event) => {
       const icao = event.features?.[0]?.properties?.icao24;
@@ -82,6 +93,18 @@ export default function TrafficMap({
     // The map is created once; data updates are applied in the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    trailRef.current = trail;
+    const map = mapRef.current;
+    if (map?.getSource(SOURCES.trail) && trail && trail.length > 1) {
+      setSourceData(map, SOURCES.trail, {
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: trail },
+        properties: {},
+      });
+    }
+  }, [trail]);
 
   useEffect(() => {
     aircraftRef.current = aircraft;
