@@ -1,23 +1,55 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.db.models import Base
 
 logger = logging.getLogger("aerotrack.db")
 
 
+# libpq-style parameters that asyncpg does not accept as connection keywords.
+_LIBPQ_PARAMS = {"sslmode", "supa", "pgbouncer", "sslrootcert", "options"}
+
+
+def prepare_postgres_url(database_url: str) -> tuple[str, dict[str, object], bool]:
+    """Translate a hosted PostgreSQL URL for asyncpg.
+
+    Returns the cleaned URL, extra connect arguments and whether the URL points at
+    a transaction-mode pooler (PgBouncer/Supavisor on port 6543 or ``pgbouncer=true``).
+    """
+    parts = urlsplit(database_url)
+    query = parse_qs(parts.query, keep_blank_values=True)
+    connect_args: dict[str, object] = {}
+    sslmode = (query.get("sslmode") or [""])[0]
+    if sslmode and sslmode not in ("disable", "allow"):
+        connect_args["ssl"] = "require"
+    transaction_pooler = parts.port == 6543 or (query.get("pgbouncer") or [""])[0] == "true"
+    kept = {k: v for k, v in query.items() if k not in _LIBPQ_PARAMS}
+    cleaned = urlunsplit(parts._replace(query=urlencode(kept, doseq=True)))
+    return cleaned, connect_args, transaction_pooler
+
+
 def create_engine(database_url: str) -> AsyncEngine:
     connect_args: dict[str, object] = {}
     kwargs: dict[str, object] = {"pool_pre_ping": True}
     if database_url.startswith("postgresql+asyncpg"):
-        # Transaction-mode poolers (Supabase, PgBouncer) do not support prepared
-        # statement caching across connections.
+        database_url, extra, transaction_pooler = prepare_postgres_url(database_url)
+        connect_args.update(extra)
+        # Poolers (Supabase, PgBouncer) cannot reuse prepared statements across
+        # server connections, so disable caching and use unique statement names.
         connect_args["statement_cache_size"] = 0
-        kwargs.update(pool_size=5, max_overflow=5, pool_recycle=1800)
+        connect_args["prepared_statement_name_func"] = lambda: f"__asyncpg_{uuid4().hex}__"
+        if transaction_pooler:
+            # The pooler does the pooling; short-lived serverless instances should not.
+            kwargs["poolclass"] = NullPool
+        else:
+            kwargs.update(pool_size=5, max_overflow=5, pool_recycle=1800)
     return create_async_engine(database_url, connect_args=connect_args, **kwargs)
 
 
