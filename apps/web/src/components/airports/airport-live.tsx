@@ -280,8 +280,9 @@ export function AirportTrafficSection({
       )}
       <p className="flex items-start gap-1.5 text-[11px] text-subtle">
         <Info className="mt-px size-3 shrink-0" aria-hidden />
-        Activity is inferred from altitude, vertical rate and heading relative to the airport. It is not taken
-        from flight plans.
+        {data?.status.source === "adsb.lol" ? "Live positions from adsb.lol (ODbL). " : ""}Activity is
+        inferred from altitude, vertical rate and heading relative to the airport. It is not taken from flight
+        plans.
       </p>
     </section>
   );
