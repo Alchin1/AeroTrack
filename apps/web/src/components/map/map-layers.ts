@@ -117,9 +117,9 @@ export function installOverlays(map: MapLibreMap, options: OverlayOptions) {
       type: "geojson",
       data: empty,
       cluster: options.cluster,
-      clusterRadius: 42,
-      clusterMaxZoom: 4,
-      clusterMinPoints: 4,
+      clusterRadius: 30,
+      clusterMaxZoom: 3,
+      clusterMinPoints: 8,
     });
   }
 
@@ -156,7 +156,7 @@ export function installOverlays(map: MapLibreMap, options: OverlayOptions) {
     id: LAYERS.airportDots,
     type: "circle",
     source: SOURCES.airports,
-    minzoom: 2.5,
+    minzoom: 4,
     layout: { visibility: options.showAirports ? "visible" : "none" },
     filter: ["any", ["==", ["get", "type"], "large"], [">=", ["zoom"], 6]],
     paint: {
@@ -171,7 +171,8 @@ export function installOverlays(map: MapLibreMap, options: OverlayOptions) {
       ],
       "circle-color": options.dark ? "#0b111c" : "#ffffff",
       "circle-stroke-color": "#37c6e0",
-      "circle-stroke-width": 1.4,
+      "circle-stroke-width": 1.2,
+      "circle-stroke-opacity": 0.75,
     },
   });
   map.addLayer({
