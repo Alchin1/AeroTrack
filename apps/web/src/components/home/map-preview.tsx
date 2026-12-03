@@ -105,7 +105,7 @@ export default function MapPreview() {
             <span className="size-2 rounded-full bg-success" aria-hidden />
             <span className="font-medium text-fg">Sampled</span>
             <span className="tabular text-muted">
-              {points.length.toLocaleString()} aircraft near {hubs.data?.hubs ?? 8} hubs
+              {points.length.toLocaleString()} airborne near {hubs.data?.hubs ?? 8} hubs
             </span>
             <span className="text-subtle">adsb.lol</span>
           </div>

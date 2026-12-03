@@ -105,7 +105,7 @@ function AircraftLink({ aircraft, detail }: { aircraft: Highlight; detail: strin
           {aircraft.callsign ?? aircraft.icao24.toUpperCase()}
         </span>
         <span className="block truncate text-xs text-subtle">
-          {aircraft.origin_country ?? "Unknown registry"}
+          {aircraft.origin_country ?? "Country of registration unavailable"}
         </span>
       </span>
       <span className="tabular shrink-0 text-[13px] text-muted group-hover:text-fg">{detail}</span>

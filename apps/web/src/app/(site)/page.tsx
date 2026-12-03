@@ -110,7 +110,7 @@ export default function HomePage() {
         <SectionHeading
           eyebrow="Right now"
           title="Featured aircraft and airports"
-          description="Ranked from the latest global snapshot. Select any aircraft to see it on the live map."
+          description="Ranked from the latest live data. Select any aircraft to see it on the live map."
           action={
             <ButtonLink href="/analytics" variant="secondary" size="sm">
               All analytics <ArrowRight className="size-3.5" aria-hidden />
