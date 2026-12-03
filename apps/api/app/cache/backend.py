@@ -50,6 +50,10 @@ class MemoryCache:
     async def get(self, key: str) -> bytes | None:
         entry = self._data.get(key)
         if entry is None:
+            # Counters are readable like any value, matching Redis INCR/GET semantics.
+            counter = self._counters.get(key)
+            if counter is not None and counter[0] > time.monotonic():
+                return str(counter[1]).encode()
             return None
         expires_at, value = entry
         if expires_at <= time.monotonic():
