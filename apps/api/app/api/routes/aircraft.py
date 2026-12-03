@@ -90,33 +90,26 @@ async def aircraft_in_area(
     return await container.regional.area(lat, lon, radius_nm)
 
 
-@router.get("/{icao24}", summary="Aircraft details")
+@router.get(
+    "/{icao24}",
+    summary="Aircraft details",
+    description=(
+        "Current state (from the global snapshot), registry, route, photo and airline. "
+        "Pass `callsign` for aircraft known only from regional data so the scheduled "
+        "route and airline can still be resolved."
+    ),
+)
 async def aircraft_details(
-    icao24: Icao24, container: Annotated[Container, Depends(get_container)]
+    icao24: Icao24,
+    container: Annotated[Container, Depends(get_container)],
+    callsign: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9]{2,8}$")] = None,
 ) -> dict[str, Any]:
     icao24 = icao24.lower()
     await container.traffic.current()
     state = container.traffic.find(icao24)
     is_demo = state is not None and container.traffic.status().state == "demo"
+    callsign = (state.callsign if state else None) or (callsign.upper() if callsign else None)
 
-    if state is None and not await _known_in_history(container, icao24):
-        # Still allow registry lookups for aircraft not currently tracked.
-        registry, registry_ok = await container.enrichment.aircraft(icao24)
-        if registry is None:
-            raise NotFoundError(f"Aircraft {icao24} is not currently tracked.")
-        return {
-            "icao24": icao24,
-            "tracked": False,
-            "state": None,
-            "status": container.traffic.status().as_dict(),
-            "airline": None,
-            "registry": registry,
-            "route": None,
-            "photo": None,
-            "sources": {"registry": registry_ok},
-        }
-
-    callsign = state.callsign if state else None
     if is_demo:
         registry = route = photo = None
         registry_ok = route_ok = photo_ok = True
@@ -127,9 +120,18 @@ async def aircraft_details(
             container.enrichment.photo(icao24),
         )
 
+    if (
+        state is None
+        and registry is None
+        and callsign is None
+        and not await _known_in_history(container, icao24)
+    ):
+        raise NotFoundError(f"Aircraft {icao24} is not currently tracked.")
+
     airline = None
-    if state and state.airline_designator:
-        info = container.reference.get_airline(state.airline_designator)
+    designator = state.airline_designator if state else _designator(callsign)
+    if designator:
+        info = container.reference.get_airline(designator)
         if info:
             airline = {**info, "source": "callsign designator"}
 
@@ -161,6 +163,12 @@ async def aircraft_track(
         "retention_minutes": container.settings.position_retention_minutes,
         "points": points,
     }
+
+
+def _designator(callsign: str | None) -> str | None:
+    if callsign and len(callsign) >= 4 and callsign[:3].isalpha() and callsign[3].isdigit():
+        return callsign[:3].upper()
+    return None
 
 
 async def _none() -> tuple[None, bool]:

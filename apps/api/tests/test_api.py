@@ -122,6 +122,9 @@ def test_unknown_aircraft_returns_404(client: TestClient) -> None:
     respx.get("https://api.adsbdb.com/v0/aircraft/ffffff").mock(
         return_value=httpx.Response(404, json={"response": "unknown aircraft"})
     )
+    respx.get("https://api.planespotters.net/pub/photos/hex/ffffff").mock(
+        return_value=httpx.Response(200, json={"photos": []})
+    )
     response = client.get("/api/v1/aircraft/ffffff")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"

@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     adsblol_base_url: str = "https://api.adsb.lol"
     adsblol_api_key: SecretStr | None = None
     adsblol_daily_budget: int = Field(default=450, ge=0)
-    adsblol_cache_seconds: int = Field(default=30, ge=5)
+    adsblol_cache_seconds: int = Field(default=60, ge=5)
     http_timeout_seconds: float = 20.0
     user_agent: str = "AeroTrack/1.0 (+https://github.com/Alchin1/AeroTrack)"
 

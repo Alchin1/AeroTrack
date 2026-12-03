@@ -127,3 +127,25 @@ def test_area_endpoint(client: TestClient) -> None:
     assert body["fields"][0] == "icao24"
     assert body["aircraft"][0][0] == "4ca87c"
     assert client.get("/api/v1/aircraft/area", params={"lat": 100, "lon": 0}).status_code == 422
+
+
+@respx.mock
+def test_details_for_regional_aircraft_resolve_route_by_callsign(client: TestClient) -> None:
+    respx.get("https://api.adsbdb.com/v0/aircraft/5a5a5a").mock(
+        return_value=httpx.Response(404, json={"response": "unknown aircraft"})
+    )
+    respx.get("https://api.adsbdb.com/v0/callsign/RYR1234").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "response": {"flightroute": {"callsign": "RYR1234", "origin": {"iata_code": "STN"}}}
+            },
+        )
+    )
+    respx.get("https://api.planespotters.net/pub/photos/hex/5a5a5a").mock(
+        return_value=httpx.Response(200, json={"photos": []})
+    )
+    body = client.get("/api/v1/aircraft/5a5a5a", params={"callsign": "RYR1234"}).json()
+    assert body["tracked"] is False
+    assert body["route"]["origin"]["iata"] == "STN"
+    assert body["airline"]["icao"] == "RYR"
