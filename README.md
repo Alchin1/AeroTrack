@@ -62,7 +62,7 @@ Set `AEROTRACK_OPENSKY_ENABLED=false` on hosts where OpenSky is unreachable so t
 **Aircraft, airports and airlines**
 - Aircraft pages with position map, trail, route, registry details and recorded positions.
 - Directory of 6,000+ airports (search by name, city, IATA or ICAO; filter by country, size and scheduled service).
-- Airport pages with runways, decoded METAR and TAF, live nearby traffic with inferred approach/departure activity, and OpenSky arrivals and departures when API credentials are configured.
+- Airport pages with runways, decoded METAR and TAF, live nearby traffic with inferred approach/departure activity and a receiver-coverage assessment, scheduled departures and arrivals with status when an AirLabs key is configured, and OpenSky recorded flights when its credentials are configured.
 - Airline directory ranked by aircraft currently airborne, with live fleet pages.
 
 **Analytics** — statistics computed from real collected data (totals, altitude and speed distributions, countries, regions, airlines, flight phase; per-hub counts in hosted mode) and trends from snapshots or samples collected by the server. Every chart has a data-table view and shows its source and timestamp.
@@ -237,8 +237,9 @@ Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Units are metres, 
 | `GET /api/v1/airports` | Search (`q`, `country`, `type`, `scheduled`, paging) |
 | `GET /api/v1/airports/map` | Compact list of every airport for map markers |
 | `GET /api/v1/airports/{code}` | Airport details and runways (IATA or ICAO) |
-| `GET /api/v1/airports/{code}/traffic` | Aircraft within `radius_km`, with inferred activity |
+| `GET /api/v1/airports/{code}/traffic` | Aircraft within `radius_km` with inferred activity, plus regional count and coverage assessment |
 | `GET /api/v1/airports/{code}/weather` | METAR and TAF |
+| `GET /api/v1/airports/{code}/schedule` | Scheduled departures and arrivals with status (AirLabs key required; otherwise `501`) |
 | `GET /api/v1/airports/{code}/flights` | Recorded arrivals and departures (OpenSky credentials required; otherwise `501`) |
 | `GET /api/v1/airlines`, `/airlines/{icao}` | Airline directory with live counts; live fleet |
 | `GET /api/v1/search?q=` | Aircraft, airports and airlines |
@@ -278,6 +279,7 @@ GitHub Actions runs all three suites on every push and pull request. Releases ar
 | [The OpenSky Network](https://opensky-network.org) | Live aircraft states; airport flights | Non-commercial use with attribution |
 | [adsb.lol](https://adsb.lol) | Regional live aircraft (hosted fallback) | ODbL 1.0, attribution |
 | [adsbdb](https://www.adsbdb.com) | Aircraft registry; callsign routes | Free public API |
+| [AirLabs](https://airlabs.co) (optional) | Airport schedules and flight status | Free API key; enabled with `AEROTRACK_AIRLABS_API_KEY` |
 | [Planespotters.net](https://www.planespotters.net/photo/api) | Aircraft photos | Credit and link to each photo |
 | [NOAA Aviation Weather Center](https://aviationweather.gov) | METAR and TAF | US Government public data |
 | [OurAirports](https://ourairports.com/data/) | Airports and runways | Public domain |
@@ -289,6 +291,7 @@ GitHub Actions runs all three suites on every push and pull request. Releases ar
 ## Known limitations
 
 - **Hosted deployments:** OpenSky blocks requests from cloud-hosting networks (including Vercel), and credentials do not change that. On such hosts the worldwide snapshot, analytics and homepage figures are unavailable; the live map loads real aircraft region by region from adsb.lol when zoomed in. adsb.lol's free quota (500 requests/day per IP without a key, 1,000 with a free key) is shared across viewers through a 60-second per-cell cache and a daily budget (`AEROTRACK_ADSBLOL_DAILY_BUDGET`). A worldwide hosted feed needs a provider plan that permits it (for example an adsb.lol feeder or sponsor key).
+- **International coverage.** Every free ADS-B network relies on volunteer receivers, which are dense in North America, Europe, East Asia and Australia but sparse in parts of Central Asia, Iran, Africa and South America. A 20-airport comparison (Baku, Tbilisi, Tashkent, Almaty, Istanbul, Dubai, Doha, Tehran, Cairo, Lagos, Nairobi, Johannesburg, Delhi, Singapore, Jakarta, Sydney, Tokyo, São Paulo, Bogotá, Mexico City, Toronto) found AeroTrack's counts identical to the provider's; gaps come from receiver coverage, not filtering. adsb.fi showed similar coverage but limits its free data to personal use, and airplanes.live requires prior permission, so neither is used. Airport pages therefore report regional traffic within 150 NM next to nearby traffic and label coverage as good, limited or none, so a coverage gap is never presented as empty airspace.
 - Coverage depends on volunteer receivers; oceanic and some continental regions have gaps, and not every aircraft broadcasts ADS-B.
 - Without OpenSky credentials the global snapshot refreshes about every 15 minutes. Positions between updates are estimates (at most three minutes ahead), and the data age is always displayed.
 - Routes come from a callsign database and are labelled as scheduled; they can be wrong for charters or re-used callsigns.
