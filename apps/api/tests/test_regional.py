@@ -146,12 +146,12 @@ def test_details_for_regional_aircraft_resolve_route_by_callsign(client: TestCli
     respx.get("https://api.adsbdb.com/v0/aircraft/5a5a5a").mock(
         return_value=httpx.Response(404, json={"response": "unknown aircraft"})
     )
-    respx.get("https://api.adsbdb.com/v0/callsign/RYR1234").mock(
+    respx.get(
+        "https://raw.githubusercontent.com/vradarserver/standing-data/main/routes/schema-01/R/RYR-all.csv"
+    ).mock(
         return_value=httpx.Response(
             200,
-            json={
-                "response": {"flightroute": {"callsign": "RYR1234", "origin": {"iata_code": "STN"}}}
-            },
+            text="Callsign,Code,Number,AirlineCode,AirportCodes\nRYR1234,RYR,1234,RYR,EGSS-LEMG\n",
         )
     )
     respx.get("https://api.planespotters.net/pub/photos/hex/5a5a5a").mock(

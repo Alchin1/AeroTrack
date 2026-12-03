@@ -31,6 +31,7 @@ from app.providers.airlabs import AirLabsClient
 from app.providers.demo import DemoProvider
 from app.providers.enrichment import EnrichmentClient
 from app.providers.opensky import DisabledGlobalProvider, OpenSkyProvider
+from app.providers.standing_data import StandingDataRoutes
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
 from app.services.hubs import HubSampler
@@ -46,9 +47,10 @@ AeroTrack aggregates live aircraft state vectors, enriches them with registry, r
 photo and weather data, and computes analytics from collected snapshots.
 
 **Data sources:** The OpenSky Network (aircraft states, flight history), adsbdb
-(registry and callsign routes), Planespotters.net (photos), NOAA Aviation Weather
-Center (METAR/TAF), AirLabs (schedules, optional), adsb.lol (regional live traffic,
-ODbL), OurAirports (airports, public domain) and OpenFlights (airlines, ODbL).
+(aircraft registry), Virtual Radar Server standing data (routes, CC0),
+Planespotters.net (photos), NOAA Aviation Weather Center (METAR/TAF), AirLabs
+(schedules, optional), adsb.lol (regional live traffic, ODbL), OurAirports (airports,
+public domain) and OpenFlights (airlines, ODbL).
 
 **Units:** metres, metres per second and degrees unless stated otherwise.
 
@@ -103,6 +105,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         hubs=HubSampler(regional, cache, reference, settings, history),
         airlabs=airlabs,
         schedules=ScheduleService(airlabs, cache, settings),
+        routes=StandingDataRoutes(http, cache),
     )
 
 

@@ -53,11 +53,6 @@ class EnrichmentService:
             f"enrich:aircraft:{icao24}", lambda: self._client.aircraft(icao24), 7 * 86400, 86400
         )
 
-    async def route(self, callsign: str) -> tuple[dict[str, Any] | None, bool]:
-        return await self._cached(
-            f"enrich:route:{callsign}", lambda: self._client.route(callsign), 6 * 3600, 3600
-        )
-
     async def photo(self, icao24: str) -> tuple[dict[str, Any] | None, bool]:
         return await self._cached(
             f"enrich:photo:{icao24}", lambda: self._client.photo(icao24), 3 * 86400, 86400

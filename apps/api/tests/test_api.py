@@ -75,19 +75,12 @@ def test_aircraft_details_with_enrichment(client: TestClient) -> None:
             },
         )
     )
-    respx.get("https://api.adsbdb.com/v0/callsign/BAW117").mock(
+    base = "https://raw.githubusercontent.com/vradarserver/standing-data/main/routes/schema-01/B"
+    respx.get(f"{base}/BAW-all.csv").mock(return_value=httpx.Response(404))
+    respx.get(f"{base}/BAW-1.csv").mock(
         return_value=httpx.Response(
             200,
-            json={
-                "response": {
-                    "flightroute": {
-                        "callsign": "BAW117",
-                        "airline": {"name": "British Airways", "icao": "BAW", "iata": "BA"},
-                        "origin": {"icao_code": "EGLL", "iata_code": "LHR", "name": "Heathrow"},
-                        "destination": {"icao_code": "KJFK", "iata_code": "JFK", "name": "JFK"},
-                    }
-                }
-            },
+            text="\ufeffCallsign,Code,Number,AirlineCode,AirportCodes\nBAW117,BAW,117,BAW,EGLL-KJFK\n",
         )
     )
     respx.get("https://api.planespotters.net/pub/photos/hex/4ca87c").mock(

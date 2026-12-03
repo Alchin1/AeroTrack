@@ -12,6 +12,7 @@ from app.cache.backend import CacheBackend
 from app.core.config import Settings
 from app.providers.airlabs import AirLabsClient
 from app.providers.opensky import OpenSkyProvider
+from app.providers.standing_data import StandingDataRoutes
 from app.services.enrichment import EnrichmentService
 from app.services.history import HistoryStore
 from app.services.hubs import HubSampler
@@ -36,6 +37,7 @@ class Container:
     hubs: HubSampler
     airlabs: AirLabsClient
     schedules: ScheduleService
+    routes: StandingDataRoutes
 
 
 def get_container(request: Request) -> Container:

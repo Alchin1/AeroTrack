@@ -1,8 +1,8 @@
 """Per-aircraft enrichment providers.
 
-* adsbdb (https://www.adsbdb.com) — aircraft registry data by Mode S address and
-  callsign-to-route mappings. Routes are *scheduled* routes associated with a
-  callsign, not confirmed flight plans; clients label them accordingly.
+* adsbdb (https://www.adsbdb.com) — aircraft registry data by Mode S address
+  (credited to PlaneBase). adsbdb's route data is not used: its README restricts
+  publishing it without permission; routes come from VRS standing data (CC0).
 * Planespotters.net public photo API — photos with mandatory photographer credit and
   a link back to the photo page (https://www.planespotters.net/photo/api).
 * aviationweather.gov Data API — METAR and TAF reports.
@@ -51,46 +51,6 @@ class EnrichmentClient:
             "owner": raw.get("registered_owner") or None,
             "owner_country": raw.get("registered_owner_country_name") or None,
             "operator_code": raw.get("registered_owner_operator_flag_code") or None,
-        }
-
-    async def route(self, callsign: str) -> dict[str, Any] | None:
-        data = await self._get_json(f"{self._settings.adsbdb_base_url}/callsign/{callsign}")
-        response = (data or {}).get("response", {})
-        if not isinstance(response, dict):
-            return None
-        route = response.get("flightroute")
-        if not isinstance(route, dict):
-            return None
-
-        def airport(raw: Any) -> dict[str, Any] | None:
-            if not isinstance(raw, dict):
-                return None
-            return {
-                "icao": raw.get("icao_code"),
-                "iata": raw.get("iata_code"),
-                "name": raw.get("name"),
-                "municipality": raw.get("municipality"),
-                "country": raw.get("country_name"),
-                "latitude": raw.get("latitude"),
-                "longitude": raw.get("longitude"),
-            }
-
-        airline = route.get("airline") if isinstance(route.get("airline"), dict) else None
-        return {
-            "callsign": route.get("callsign"),
-            "callsign_iata": route.get("callsign_iata"),
-            "airline": (
-                {
-                    "name": airline.get("name"),
-                    "icao": airline.get("icao"),
-                    "iata": airline.get("iata"),
-                    "country": airline.get("country"),
-                }
-                if airline
-                else None
-            ),
-            "origin": airport(route.get("origin")),
-            "destination": airport(route.get("destination")),
         }
 
     async def photo(self, icao24: str) -> dict[str, Any] | None:

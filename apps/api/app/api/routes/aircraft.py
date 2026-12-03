@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from app.core.container import Container, get_container
 from app.core.errors import FeatureUnavailableError, NotFoundError
 from app.providers.models import STATE_FIELDS
+from app.providers.standing_data import describe_route
 from app.services.analytics import flight_phase
 from app.services.geo import in_bbox
 
@@ -116,7 +117,7 @@ async def aircraft_details(
     else:
         (registry, registry_ok), (route, route_ok), (photo, photo_ok) = await asyncio.gather(
             container.enrichment.aircraft(icao24),
-            container.enrichment.route(callsign) if callsign else _none(),
+            _route(container, callsign),
             container.enrichment.photo(icao24),
         )
 
@@ -169,6 +170,20 @@ def _designator(callsign: str | None) -> str | None:
     if callsign and len(callsign) >= 4 and callsign[:3].isalpha() and callsign[3].isdigit():
         return callsign[:3].upper()
     return None
+
+
+async def _route(container: Container, callsign: str | None) -> tuple[dict[str, Any] | None, bool]:
+    """Filed route from Virtual Radar Server standing data (CC0)."""
+    if not callsign:
+        return None, True
+    try:
+        codes = await container.routes.lookup(callsign)
+    except Exception:
+        return None, False
+    if not codes:
+        return None, True
+    airline = container.reference.get_airline(callsign[:3])
+    return describe_route(callsign, codes, container.reference, airline), True
 
 
 async def _none() -> tuple[None, bool]:
