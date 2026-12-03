@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query
 
 from app.core.container import Container, get_container
-from app.services.analytics import compute_heatmap
+from app.services.analytics import compute_heatmap, compute_highlights
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
@@ -43,3 +43,22 @@ async def heatmap(
         "cell_degrees": cell,
         "cells": compute_heatmap(snapshot, cell) if snapshot else [],
     }
+
+
+@router.get(
+    "/highlights",
+    summary="Notable aircraft and busiest airports in the current snapshot",
+    description=(
+        "Fastest and highest aircraft (implausible transponder values excluded), active "
+        "emergency squawks, and large airports ranked by aircraft within `radius_km`."
+    ),
+)
+async def highlights(container: Annotated[Container, Depends(get_container)]) -> dict[str, Any]:
+    snapshot = await container.traffic.current()
+    status = container.traffic.status().as_dict()
+    if snapshot is None:
+        return {"status": status, "highlights": None}
+    derived = container.traffic.derived_for(snapshot)
+    if "highlights" not in derived:
+        derived["highlights"] = compute_highlights(snapshot, container.reference)
+    return {"status": status, "highlights": derived["highlights"]}

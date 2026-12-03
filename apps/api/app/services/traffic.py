@@ -256,6 +256,10 @@ class TrafficService:
             logger.warning("failed to persist snapshot history", extra={"error": str(exc)})
 
     # ----------------------------------------------------------- derived data
+    def derived_for(self, snapshot: TrafficSnapshot) -> dict[str, Any]:
+        """Per-snapshot memo for values computed from that snapshot."""
+        return self._derived_for(snapshot)
+
     def _derived_for(self, snapshot: TrafficSnapshot) -> dict[str, Any]:
         if self._derived_version != snapshot.version:
             self._derived = {}

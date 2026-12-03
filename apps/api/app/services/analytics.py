@@ -10,7 +10,7 @@ from collections import Counter
 from typing import Any
 
 from app.providers.models import AircraftState, TrafficSnapshot
-from app.services.geo import region_for
+from app.services.geo import haversine_km, region_for
 from app.services.reference import ReferenceData
 
 # Altitude bins in feet, speed bins in knots (the units pilots and ATC use).
@@ -111,6 +111,74 @@ def compute_heatmap(snapshot: TrafficSnapshot, cell_degrees: float = 2.0) -> lis
         [round(x * cell_degrees - 180 + half, 3), round(y * cell_degrees - 90 + half, 3), count]
         for (x, y), count in cells.items()
     ]
+
+
+EMERGENCY_SQUAWKS = {"7500", "7600", "7700"}
+
+
+def compute_highlights(
+    snapshot: TrafficSnapshot, reference: ReferenceData, *, radius_km: float = 40.0
+) -> dict[str, Any]:
+    """Notable aircraft and the busiest airports, derived from one snapshot."""
+    airborne = [s for s in snapshot.states if s.has_position and not s.on_ground]
+
+    def brief(state: AircraftState) -> dict[str, Any]:
+        return {
+            "icao24": state.icao24,
+            "callsign": state.callsign,
+            "origin_country": state.origin_country,
+            "latitude": state.latitude,
+            "longitude": state.longitude,
+            "altitude": state.altitude,
+            "velocity": state.velocity,
+            "true_track": state.true_track,
+            "squawk": state.squawk,
+        }
+
+    with_speed = [s for s in airborne if s.velocity is not None and s.altitude is not None]
+    # Exclude implausible outliers (bad transponder data) from the "fastest" pick.
+    plausible = [s for s in with_speed if s.velocity < 320 and s.altitude > 3000]  # type: ignore[operator]
+    fastest = sorted(plausible, key=lambda s: s.velocity, reverse=True)[:3]  # type: ignore[arg-type, return-value]
+    highest = sorted(
+        [s for s in airborne if s.altitude is not None and s.altitude < 20_000],
+        key=lambda s: s.altitude,  # type: ignore[arg-type, return-value]
+        reverse=True,
+    )[:3]
+    emergencies = [s for s in snapshot.states if s.squawk in EMERGENCY_SQUAWKS]
+
+    # Bucket aircraft on a 1-degree grid so each airport only checks nearby cells.
+    grid: dict[tuple[int, int], list[AircraftState]] = {}
+    for s in snapshot.states:
+        if s.has_position:
+            grid.setdefault((int(s.latitude // 1), int(s.longitude // 1)), []).append(s)  # type: ignore[operator]
+    busiest = []
+    for airport in reference.airports:
+        if airport["type"] != "large":
+            continue
+        lat, lon = airport["lat"], airport["lon"]
+        cell = (int(lat // 1), int(lon // 1))
+        count = on_ground = 0
+        for dlat in (-1, 0, 1):
+            for dlon in (-1, 0, 1):
+                for s in grid.get((cell[0] + dlat, cell[1] + dlon), ()):
+                    if haversine_km(lat, lon, s.latitude, s.longitude) <= radius_km:  # type: ignore[arg-type]
+                        count += 1
+                        on_ground += s.on_ground
+        if count:
+            busiest.append((count, on_ground, airport))
+    busiest.sort(key=lambda item: item[0], reverse=True)
+
+    return {
+        "data_time": snapshot.data_time,
+        "radius_km": radius_km,
+        "fastest": [brief(s) for s in fastest],
+        "highest": [brief(s) for s in highest],
+        "emergencies": [brief(s) for s in emergencies],
+        "busiest_airports": [
+            {**reference.public_airport(a), "aircraft": n, "on_ground": g}
+            for n, g, a in busiest[:8]
+        ],
+    }
 
 
 def compact_stats(summary: dict[str, Any]) -> dict[str, Any]:

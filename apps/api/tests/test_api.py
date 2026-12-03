@@ -202,6 +202,15 @@ def test_analytics_summary_and_history(client: TestClient) -> None:
     assert sum(c[2] for c in heatmap["cells"]) == 2
 
 
+def test_analytics_highlights(client: TestClient) -> None:
+    highlights = client.get("/api/v1/analytics/highlights").json()["highlights"]
+    assert highlights["fastest"][0]["icao24"] == "a1b2c3"
+    busiest = {a["icao"]: a["aircraft"] for a in highlights["busiest_airports"]}
+    assert busiest["EGLL"] == 1
+    assert busiest["KLAX"] == 1  # the aircraft on the ground at LAX
+    assert highlights["emergencies"] == []
+
+
 def test_search_across_entities(client: TestClient) -> None:
     body = client.get("/api/v1/search", params={"q": "BAW"}).json()
     assert body["aircraft"][0]["callsign"] == "BAW117"
