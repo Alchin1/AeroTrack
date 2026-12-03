@@ -94,8 +94,11 @@ class AirLabsClient:
             raise ProviderError(f"AirLabs returned HTTP {response.status_code}") from exc
         if isinstance(payload, dict) and payload.get("error"):
             error = payload["error"]
-            message = error.get("message") if isinstance(error, dict) else str(error)
-            raise ProviderError(f"AirLabs error: {message}", status=response.status_code)
+            if isinstance(error, dict):
+                code, message = error.get("code", "error"), error.get("message", "")
+            else:
+                code, message = "error", str(error)
+            raise ProviderError(f"AirLabs error ({code}): {message}", status=response.status_code)
         rows = payload.get("response") if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise ProviderError("AirLabs returned an unexpected response")

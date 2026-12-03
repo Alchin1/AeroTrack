@@ -17,6 +17,7 @@ from app.services.history import HistoryStore
 from app.services.hubs import HubSampler
 from app.services.reference import ReferenceData
 from app.services.regional import RegionalTrafficService
+from app.services.schedules import ScheduleService
 from app.services.traffic import TrafficService
 
 
@@ -34,6 +35,7 @@ class Container:
     regional: RegionalTrafficService
     hubs: HubSampler
     airlabs: AirLabsClient
+    schedules: ScheduleService
 
 
 def get_container(request: Request) -> Container:

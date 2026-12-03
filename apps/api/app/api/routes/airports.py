@@ -14,6 +14,7 @@ from app.providers.models import AircraftState
 from app.providers.opensky import ProviderError
 from app.services.analytics import flight_phase
 from app.services.geo import bearing_deg, haversine_km
+from app.services.schedules import ScheduleUnavailable
 
 router = APIRouter(prefix="/api/v1/airports", tags=["airports"])
 
@@ -179,55 +180,47 @@ async def airport_traffic(
 
 @router.get(
     "/{code}/schedule",
-    summary="Scheduled departures and arrivals with status (AirLabs)",
+    summary="Scheduled departures or arrivals with status (AirLabs)",
     description=(
-        "Flights scheduled roughly over the next 10 hours from AirLabs. Times without a "
-        "suffix are local airport time. Fields the provider does not return are null. "
-        "Requires `AEROTRACK_AIRLABS_API_KEY`; returns `501 feature_unavailable` otherwise. "
-        "Cached for `airlabs_cache_minutes` and limited by a monthly request budget."
+        "Flights in one direction for roughly the next 10 hours. Times without a suffix "
+        "are local airport time; fields the provider does not return are null. Each "
+        "direction is cached for `airlabs_cache_minutes` and served stale (labelled) when "
+        "the monthly budget is spent. Returns `501 feature_unavailable` when no key is "
+        "configured or public display has not been enabled."
     ),
 )
 async def airport_schedule(
-    code: AirportCode, container: Annotated[Container, Depends(get_container)]
+    code: AirportCode,
+    container: Annotated[Container, Depends(get_container)],
+    direction: Literal["departures", "arrivals"] = "departures",
 ) -> dict[str, Any]:
     airport = _airport_or_404(container, code)
-    if not container.airlabs.enabled:
+    if not container.schedules.configured:
         raise FeatureUnavailableError(
             "Flight schedules require an AirLabs API key, which is not configured on this server."
         )
-    iata, icao = airport.get("iata"), airport.get("icao")
-    cache_key = f"schedule:{iata or icao}"
-    cached = await get_json(container.cache, cache_key)
-    if cached is not None:
-        return cached
-    month_key = f"airlabs:budget:{time.strftime('%Y%m', time.gmtime())}"
-    used = await container.cache.incr(month_key, 32 * 86_400)
-    if used > container.settings.airlabs_monthly_budget:
-        raise UpstreamError("The monthly flight-schedule request budget has been reached.")
-    await container.cache.incr(month_key, 32 * 86_400)  # two requests per refresh
-    try:
-        departures, arrivals = await asyncio.gather(
-            container.airlabs.schedules(iata=iata, icao=icao, direction="departures"),
-            container.airlabs.schedules(iata=iata, icao=icao, direction="arrivals"),
+    if not container.settings.airlabs_public:
+        raise FeatureUnavailableError(
+            "Flight schedules are not shown publicly yet: AeroTrack is waiting for AirLabs to "
+            "confirm that its free plan permits displaying schedule data on a public website."
         )
-    except ProviderError as exc:
-        raise UpstreamError(f"Flight schedules are temporarily unavailable ({exc}).") from exc
+    return await schedule_response(container, airport, direction)
 
-    def sort_key(field: str):
-        return lambda row: row.get(field) or ""
 
-    result = {
+async def schedule_response(
+    container: Container, airport: dict[str, Any], direction: str
+) -> dict[str, Any]:
+    try:
+        data = await container.schedules.get(airport, direction)  # type: ignore[arg-type]
+    except ScheduleUnavailable as exc:
+        raise UpstreamError(f"Flight schedules are unavailable right now. {exc}") from exc
+    return {
         "airport": container.reference.public_airport(airport),
-        "departures": sorted(departures, key=sort_key("dep_time")),
-        "arrivals": sorted(arrivals, key=sort_key("arr_time")),
-        "fetched_at": time.time(),
-        "time_zone_note": "Times are local airport time.",
+        **data,
         "source": "AirLabs",
+        "source_url": "https://airlabs.co",
+        "time_zone_note": "Times are local airport time.",
     }
-    await set_json(
-        container.cache, cache_key, result, container.settings.airlabs_cache_minutes * 60
-    )
-    return result
 
 
 COVERAGE_RADIUS_KM = 278  # 150 NM

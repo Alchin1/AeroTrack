@@ -58,7 +58,7 @@ async def status(container: Annotated[Container, Depends(get_container)]) -> dic
             "position_retention_minutes": settings.position_retention_minutes,
             "demo_mode": settings.demo_mode,
             "regional_traffic": settings.adsblol_enabled,
-            "airport_schedules": settings.airlabs_api_key is not None,
+            "airport_schedules": settings.airlabs_api_key is not None and settings.airlabs_public,
         },
         "server_time": time.time(),
     }
@@ -211,15 +211,51 @@ async def playback_frame(
     return {"at": at, "count": len(items), "items": items}
 
 
+def _require_token(container: Container, authorization: str | None) -> None:
+    token = container.settings.ingest_token
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if token is None or not hmac.compare_digest(supplied, token.get_secret_value()):
+        raise AppError("Invalid ingestion token.", code="unauthorized", status_code=401)
+
+
+@internal_router.get("/schedule/{code}")
+async def internal_schedule(
+    code: Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{2,10}$")],
+    container: Annotated[Container, Depends(get_container)],
+    direction: Annotated[str, Query(pattern="^(departures|arrivals)$")] = "departures",
+    authorization: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Operator verification of the schedule source (works while public display is off)."""
+    from app.api.routes.airports import schedule_response
+
+    _require_token(container, authorization)
+    if not container.schedules.configured:
+        raise AppError("AirLabs is not configured.", code="feature_unavailable", status_code=501)
+    airport = container.reference.get_airport(code)
+    if airport is None:
+        raise NotFoundError(f"Airport {code.upper()} was not found.")
+    return await schedule_response(container, airport, direction)
+
+
+@internal_router.get("/schedule-usage")
+async def internal_schedule_usage(
+    container: Annotated[Container, Depends(get_container)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    _require_token(container, authorization)
+    return {
+        "configured": container.schedules.configured,
+        "public": container.settings.airlabs_public,
+        **await container.schedules.usage(),
+    }
+
+
 @internal_router.post("/ingest")
 async def trigger_ingest(
     container: Annotated[Container, Depends(get_container)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
-    token = container.settings.ingest_token
-    supplied = (authorization or "").removeprefix("Bearer ").strip()
-    if token is None or not hmac.compare_digest(supplied, token.get_secret_value()):
-        raise AppError("Invalid ingestion token.", code="unauthorized", status_code=401)
+    _require_token(container, authorization)
     refreshed = await container.traffic.refresh()
     sample = await container.hubs.latest() if container.regional.enabled else None
     return {

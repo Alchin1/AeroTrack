@@ -36,6 +36,7 @@ from app.services.history import HistoryStore
 from app.services.hubs import HubSampler
 from app.services.reference import ReferenceData
 from app.services.regional import RegionalTrafficService
+from app.services.schedules import ScheduleService
 from app.services.traffic import TrafficService
 
 logger = logging.getLogger("aerotrack")
@@ -86,6 +87,7 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         authenticated=settings.has_opensky_credentials,
     )
     enrichment = EnrichmentService(EnrichmentClient(settings, http), cache)
+    airlabs = AirLabsClient(settings, http)
     regional = RegionalTrafficService(AdsbLolClient(settings, http), cache, settings, history)
     return Container(
         settings=settings,
@@ -99,7 +101,8 @@ def build_container(settings: Settings, http: httpx.AsyncClient | None = None) -
         opensky=opensky,
         regional=regional,
         hubs=HubSampler(regional, cache, reference, settings, history),
-        airlabs=AirLabsClient(settings, http),
+        airlabs=airlabs,
+        schedules=ScheduleService(airlabs, cache, settings),
     )
 
 
