@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { contactSchema, fieldErrors, profileSchema, safeRedirect, signUpSchema } from "./validation";
+import {
+  contactSchema,
+  fieldErrors,
+  parseEmailLink,
+  profileSchema,
+  safeRedirect,
+  signUpSchema,
+} from "./validation";
 
 describe("signUpSchema", () => {
   const valid = {
@@ -61,5 +68,32 @@ describe("safeRedirect", () => {
     [null, "/my-flights"],
   ])("%s -> %s", (input, expected) => {
     expect(safeRedirect(input)).toBe(expected);
+  });
+});
+
+describe("parseEmailLink", () => {
+  const link = (query: string) => parseEmailLink(new URLSearchParams(query));
+  const hash = "a3f9c1e07b5d4e2f8a6c9b1d3e5f7a9c2b4d6e8f0a1c3e5f7b9d1e3f";
+
+  it("accepts signup confirmation and recovery links", () => {
+    expect(link(`token_hash=${hash}&type=email`)).toEqual({
+      tokenHash: hash,
+      type: "email",
+      destination: "/my-flights",
+    });
+    expect(link(`token_hash=pkce_${hash}&type=signup`)?.destination).toBe("/my-flights");
+    expect(link(`token_hash=${hash}&type=recovery`)?.destination).toBe("/reset-password");
+  });
+
+  it.each([
+    "",
+    `type=email`,
+    `token_hash=${hash}`,
+    `token_hash=${hash}&type=invite`,
+    `token_hash=${hash}&type=toString`,
+    `token_hash=short&type=email`,
+    `token_hash=${hash}%3Cscript%3E&type=email`,
+  ])("rejects malformed link %j", (query) => {
+    expect(link(query)).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import { Button, Field, Input } from "@/components/ui/primitives";
 import { getSupabase } from "@/lib/supabase";
 import {
   fieldErrors,
+  parseEmailLink,
   resetPasswordSchema,
   safeRedirect,
   signInSchema,
@@ -250,6 +251,89 @@ export function SignUpForm() {
           Sign in
         </Link>
       </p>
+    </AuthCard>
+  );
+}
+
+/**
+ * Completes a link from an AeroTrack email (`/auth/confirm?token_hash=…&type=…`).
+ *
+ * Opening the link changes nothing: the one-time token is spent only when the person
+ * presses the button. Email security scanners that fetch or pre-render links therefore
+ * can no longer use up the token before the recipient does.
+ */
+export function ConfirmEmailForm() {
+  const { configured } = useAuth();
+  const router = useRouter();
+  const params = useSearchParams();
+  const link = parseEmailLink(params);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!configured) return <AccountsUnavailable />;
+  const recovery = link?.type === "recovery";
+
+  if (!link) {
+    return (
+      <AuthCard
+        title="This link is incomplete"
+        description="Open the link from your most recent AeroTrack email, or copy the whole address into your browser."
+      >
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+          <Link href="/login" className="text-accent hover:underline">
+            Sign in
+          </Link>
+          <Link href="/forgot-password" className="text-accent hover:underline">
+            Reset your password
+          </Link>
+        </div>
+      </AuthCard>
+    );
+  }
+
+  async function onConfirm() {
+    if (!link) return;
+    setFormError(null);
+    setBusy(true);
+    const { error } = await getSupabase()!.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type });
+    if (error) {
+      setBusy(false);
+      setFormError(
+        recovery
+          ? "This reset link has expired or was already used. Request a new one."
+          : "This confirmation link has expired or was already used. If you confirmed already, sign in; otherwise register again to get a new link.",
+      );
+      return;
+    }
+    router.replace(link.destination);
+  }
+
+  return (
+    <AuthCard
+      title={recovery ? "Reset your password" : "Confirm your email"}
+      description={
+        recovery
+          ? "Continue to choose a new password for your AeroTrack account."
+          : "Press the button to activate your AeroTrack account."
+      }
+    >
+      <div className="space-y-4">
+        <FormError message={formError} />
+        <Button type="button" className="w-full" size="lg" disabled={busy} onClick={onConfirm}>
+          {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}{" "}
+          {recovery ? "Continue" : "Confirm email"}
+        </Button>
+      </div>
+      {formError && (
+        <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+          <Link href="/login" className="text-accent hover:underline">
+            Sign in
+          </Link>
+          <Link href={recovery ? "/forgot-password" : "/register"} className="text-accent hover:underline">
+            {recovery ? "Request a new link" : "Register again"}
+          </Link>
+        </div>
+      )}
     </AuthCard>
   );
 }

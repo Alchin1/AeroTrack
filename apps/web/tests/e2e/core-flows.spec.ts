@@ -94,6 +94,8 @@ test.describe("core user flows", () => {
     await expect(page.getByRole("heading", { name: "Accounts are not available" })).toBeVisible();
     await page.goto("/my-flights");
     await expect(page.getByText(/User accounts are not configured/)).toBeVisible();
+    await page.goto("/auth/confirm?token_hash=0123456789abcdef0123&type=email");
+    await expect(page.getByRole("heading", { name: "Accounts are not available" })).toBeVisible();
   });
 
   test("unknown pages show a helpful 404", async ({ page }) => {

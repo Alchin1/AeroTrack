@@ -75,3 +75,32 @@ export function safeRedirect(target: string | null | undefined, fallback = "/my-
     return fallback;
   return target;
 }
+
+/** Email link actions the confirmation page completes, with where each one continues. */
+const EMAIL_LINK_DESTINATIONS = {
+  email: "/my-flights",
+  signup: "/my-flights",
+  recovery: "/reset-password",
+} as const;
+
+export type EmailLinkType = keyof typeof EMAIL_LINK_DESTINATIONS;
+
+export interface EmailLink {
+  tokenHash: string;
+  type: EmailLinkType;
+  destination: string;
+}
+
+/**
+ * Reads the token hash and action from a Supabase email link
+ * (`/auth/confirm?token_hash=…&type=…`). Returns null for anything malformed so the
+ * page never sends untrusted input to the auth server.
+ */
+export function parseEmailLink(params: { get(name: string): string | null }): EmailLink | null {
+  const tokenHash = params.get("token_hash") ?? "";
+  const type = params.get("type") ?? "";
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(tokenHash)) return null;
+  if (!Object.hasOwn(EMAIL_LINK_DESTINATIONS, type)) return null;
+  const linkType = type as EmailLinkType;
+  return { tokenHash, type: linkType, destination: EMAIL_LINK_DESTINATIONS[linkType] };
+}
