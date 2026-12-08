@@ -15,6 +15,18 @@ from app.core.logging import request_id_var
 access_logger = logging.getLogger("aerotrack.access")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
+# Sent with every response. The API serves JSON, so browsers must never sniff it into
+# another type, frame it, or leak full URLs in the Referer header.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+# JSON responses need no scripts, styles or frames. The interactive documentation pages
+# load Swagger UI and ReDoc from a CDN, so they keep the browser defaults.
+API_CONTENT_SECURITY_POLICY = "default-src 'none'; frame-ancestors 'none'"
+_DOCS_PATHS = ("/docs", "/redoc")
+
 
 def client_ip(request: Request, trust_proxy: bool) -> str:
     if trust_proxy:
@@ -41,6 +53,10 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             request_id_var.reset(token)
         duration_ms = round((time.perf_counter() - started) * 1000, 1)
         response.headers["X-Request-ID"] = request_id
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if not request.url.path.startswith(_DOCS_PATHS):
+            response.headers.setdefault("Content-Security-Policy", API_CONTENT_SECURITY_POLICY)
         if request.url.path not in ("/health",):
             access_logger.info(
                 "request",
