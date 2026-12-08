@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -60,7 +61,79 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker:
 async def init_models(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    if engine.dialect.name == "postgresql":
+        await secure_tables(engine)
     logger.info("database schema ready", extra={"dialect": engine.dialect.name})
+
+
+# Roles that Supabase exposes through its auto-generated Data API (PostgREST).
+_API_ROLES = ("anon", "authenticated")
+_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+_SECURE_TABLES_TEMPLATE = """
+DO $$
+DECLARE
+  t text;
+  r text;
+  seq text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[{tables}]::text[] LOOP
+    CONTINUE WHEN to_regclass(quote_ident(t)) IS NULL;
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(quote_ident(t))) THEN
+      EXECUTE 'ALTER TABLE ' || quote_ident(t) || ' ENABLE ROW LEVEL SECURITY';
+    END IF;
+    FOREACH r IN ARRAY ARRAY[{roles}]::text[] LOOP
+      CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r);
+      IF has_table_privilege(r, quote_ident(t),
+          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+        EXECUTE 'REVOKE ALL ON TABLE ' || quote_ident(t) || ' FROM ' || quote_ident(r);
+      END IF;
+      FOR seq IN
+        SELECT s.oid::regclass::text FROM pg_depend d
+        JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+        WHERE d.refobjid = to_regclass(quote_ident(t)) AND d.deptype IN ('a', 'i')
+      LOOP
+        IF has_sequence_privilege(r, seq, 'USAGE, SELECT, UPDATE') THEN
+          EXECUTE 'REVOKE ALL ON SEQUENCE ' || seq || ' FROM ' || quote_ident(r);
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+END
+$$
+"""
+
+
+def secure_tables_sql(table_names: list[str]) -> str:
+    """Build an idempotent statement that hides service tables from the Data API.
+
+    The service connects as the table owner, which bypasses row-level security, so
+    enabling RLS without policies changes nothing for it while denying every row to
+    Supabase's public ``anon`` and ``authenticated`` roles. Privileges those roles get
+    from Supabase's default privileges are revoked as a second layer. Statements run
+    only when something needs changing, so routine startups take no table locks.
+    """
+    for name in table_names:
+        if not _IDENTIFIER.match(name):
+            raise ValueError(f"unexpected table name: {name!r}")
+    return _SECURE_TABLES_TEMPLATE.format(
+        tables=", ".join(f"'{name}'" for name in table_names),
+        roles=", ".join(f"'{role}'" for role in _API_ROLES),
+    )
+
+
+async def secure_tables(engine: AsyncEngine) -> None:
+    """Keep the service's own tables private on Supabase (and other PostgreSQL hosts).
+
+    A failure is logged rather than raised so the API keeps serving on a host whose
+    role cannot alter tables; the Supabase migration applies the same protection.
+    """
+    statement = secure_tables_sql([table.name for table in Base.metadata.sorted_tables])
+    try:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql(statement)
+    except Exception as exc:
+        logger.error("could not restrict public access to tables", extra={"error": str(exc)})
 
 
 async def check_database(engine: AsyncEngine) -> bool:

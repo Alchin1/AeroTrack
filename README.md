@@ -190,7 +190,7 @@ Open <http://localhost:3000>. Without Supabase settings everything works except 
 ### 3. Accounts (optional)
 
 1. Create a Supabase project.
-2. Run [`supabase/migrations/20261202000000_user_data.sql`](supabase/migrations/20261202000000_user_data.sql) in the SQL editor (or `supabase db push` with the Supabase CLI).
+2. Run every file in [`supabase/migrations`](supabase/migrations) in filename order in the SQL editor (or `supabase db push` with the Supabase CLI). The API also keeps its own history tables private on startup: row-level security on, and no access for the public `anon` and `authenticated` roles.
 3. In **Authentication → URL configuration**, set the site URL and add `<site>/reset-password` and `<site>/login` as redirect URLs.
 4. Put the project URL and publishable (anon) key in `apps/web/.env.local`.
 
